@@ -21,7 +21,7 @@ commit, push or deployment. Registration never silently synthesizes passwords.
 **UC-AUTH-033/034 — accepted backend complete.** Read their briefs and password v1.
 Password change/reset/login, public HTTP/gRPC services and the bounded notification
 worker are implemented through Wire and verified with real Mongo/race E2E.
-See `auth-center/implements/UC-AUTH-033-034-readiness.md` in the docs repository.
+See the [pinned backend acceptance record](https://github.com/TokenTeam/iwut-docs/blob/4f38acc2bad5437a87006332645dbc35f837a456/auth-center/implements/UC-AUTH-033-034-readiness.md).
 Public gates remain default off; formal blocklist publication, target-host load
 testing, Gateway/client delivery and production enablement remain separate gates.
 Do not declare the combined password model production-ready. UC009/025/026 gate
