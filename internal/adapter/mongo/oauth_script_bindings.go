@@ -187,7 +187,41 @@ func (tx *oauthTx) ScriptBindingsRegistered(bindings []d.ScriptBinding) (bool, e
 	return true, nil
 }
 func validScriptBindingBSON(value bson.RawValue) bool {
-	return value.Type == bson.TypeEmbeddedDocument && exactScopeFields(value.Document(), map[string]bson.Type{"scopename": bson.TypeString, "resourceid": bson.TypeString, "versionid": bson.TypeString, "contentformat": bson.TypeString, "digest": bson.TypeString, "bytelength": bson.TypeInt64, "sourcerevision": bson.TypeInt64, "targetdigest": bson.TypeString})
+	if !validRuntimeScriptBindingBSON(value) {
+		return false
+	}
+	marker := value.Document().Lookup("unavailable")
+	return marker.Type == 0 || !marker.Boolean()
+}
+
+func validRuntimeScriptBindingBSON(value bson.RawValue) bool {
+	if value.Type != bson.TypeEmbeddedDocument {
+		return false
+	}
+	fields := map[string]bson.Type{"scopename": bson.TypeString, "resourceid": bson.TypeString, "versionid": bson.TypeString, "contentformat": bson.TypeString, "digest": bson.TypeString, "bytelength": bson.TypeInt64, "sourcerevision": bson.TypeInt64, "targetdigest": bson.TypeString}
+	if value.Document().Lookup("unavailable").Type != 0 {
+		fields["unavailable"] = bson.TypeBoolean
+	}
+	return exactScopeFields(value.Document(), fields)
+}
+
+func validRuntimeScriptBindingsBSON(value bson.RawValue) bool {
+	if value.Type == 0 || value.Type == bson.TypeNull {
+		return true
+	}
+	if value.Type != bson.TypeArray {
+		return false
+	}
+	items, err := value.Array().Values()
+	if err != nil || len(items) > 16 {
+		return false
+	}
+	for _, item := range items {
+		if !validRuntimeScriptBindingBSON(item) {
+			return false
+		}
+	}
+	return true
 }
 func validScriptBindingsBSON(value bson.RawValue) bool {
 	if value.Type == 0 || value.Type == bson.TypeNull {

@@ -110,6 +110,13 @@ func (s *Service) catalogFor(tx port.Tx, names []string) (d.Catalog, error) {
 }
 
 func (s *Service) checkScopes(tx port.Tx, rt d.Runtime, scopes []string) (d.Catalog, error) {
+	if !d.ValidRuntimeScriptBindings(rt.ScriptBindings, rt.Required, rt.Optional) {
+		return d.Catalog{}, d.ErrUnavailable
+	}
+	if !d.ValidScopes(scopes) || !d.Contains(scopes, "openid") || !d.Subset(rt.Required, scopes) || !d.Subset(scopes, d.Union(rt.Required, rt.Optional)) {
+		return d.Catalog{}, d.ErrScope
+	}
+	scopes = grantableRequestScopes(rt, scopes)
 	if !s.cfg.ScriptEnabled {
 		for _, name := range scopes {
 			if d.ScriptScopeName(name) {

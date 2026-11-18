@@ -56,3 +56,40 @@ func TestScriptRuntimeDigestGoldenAndBindingBounds(t *testing.T) {
 		t.Fatal("invalid content cursor key accepted")
 	}
 }
+
+func TestRuntimeUnavailableMarkerIsOptionalEvidenceOnly(t *testing.T) {
+	marker := scriptDomainFixture()
+	marker.Unavailable = true
+	marker.SourceRevision = 0
+	marker.TargetDigest = ""
+	marker.ByteLength = 7
+	required := []string{"openid"}
+	optional := []string{marker.ScopeName}
+	if !ValidRuntimeScriptBindings([]ScriptBinding{marker}, required, optional) || marker.Valid() || ValidScriptBindings([]ScriptBinding{marker}, optional) {
+		t.Fatal("runtime marker accepted as credential or rejected as optional evidence")
+	}
+	const appGolden = "b223cc74054abfb69f5cd045eaf419b6dd775fe429c1a8bb61913756abae565a"
+	if digest := ScriptBindingsDigest([]ScriptBinding{marker}); digest != appGolden {
+		t.Fatal("App unavailable runtime digest differs", digest)
+	}
+	if ValidRuntimeScriptBindings([]ScriptBinding{marker}, []string{"openid", marker.ScopeName}, nil) {
+		t.Fatal("required unavailable binding accepted")
+	}
+	for _, cause := range []string{"revision", "digest", "missing marker", "duplicate classification"} {
+		invalid := marker
+		invalidRequired := required
+		switch cause {
+		case "revision":
+			invalid.SourceRevision = 1
+		case "digest":
+			invalid.TargetDigest = strings.Repeat("c", 64)
+		case "missing marker":
+			invalid.Unavailable = false
+		case "duplicate classification":
+			invalidRequired = append([]string{"openid"}, marker.ScopeName)
+		}
+		if ValidRuntimeScriptBindings([]ScriptBinding{invalid}, invalidRequired, optional) {
+			t.Fatal("contradictory unavailable evidence accepted", cause)
+		}
+	}
+}

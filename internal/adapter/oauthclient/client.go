@@ -110,9 +110,9 @@ func runtime(v *pb.RuntimeConfiguration, cl d.Client, major int32) (d.Runtime, e
 		if binding == nil || len(binding.ProtoReflect().GetUnknown()) != 0 || binding.ResourceRef == nil || len(binding.ResourceRef.ProtoReflect().GetUnknown()) != 0 || binding.ResourceRef.GetScriptResource() == nil || len(binding.ResourceRef.GetScriptResource().ProtoReflect().GetUnknown()) != 0 {
 			return d.Runtime{}, d.ErrUnavailable
 		}
-		r.ScriptBindings = append(r.ScriptBindings, d.ScriptBinding{ScopeName: binding.ScopeName, ResourceID: binding.ResourceRef.GetScriptResource().ResourceId, VersionID: binding.VersionId, ContentFormat: binding.ContentFormat, Digest: binding.Digest, ByteLength: binding.ByteLength, SourceRevision: binding.SourceRevision, TargetDigest: binding.TargetDigest})
+		r.ScriptBindings = append(r.ScriptBindings, d.ScriptBinding{ScopeName: binding.ScopeName, ResourceID: binding.ResourceRef.GetScriptResource().ResourceId, VersionID: binding.VersionId, ContentFormat: binding.ContentFormat, Digest: binding.Digest, ByteLength: binding.ByteLength, SourceRevision: binding.SourceRevision, TargetDigest: binding.TargetDigest, Unavailable: binding.Unavailable})
 	}
-	if !d.ValidScriptBindings(r.ScriptBindings, d.Union(r.Required, r.Optional)) {
+	if !d.ValidRuntimeScriptBindings(r.ScriptBindings, r.Required, r.Optional) {
 		return d.Runtime{}, d.ErrUnavailable
 	}
 	sort.Slice(r.ScriptBindings, func(i, j int) bool { return r.ScriptBindings[i].ScopeName < r.ScriptBindings[j].ScopeName })

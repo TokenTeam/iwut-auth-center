@@ -138,7 +138,9 @@ func (s *Service) View(ctx context.Context, id, csrf, session string) (d.Authori
 		if err != nil && !missing(err) {
 			return err
 		}
-		bindings := d.ScriptBindingsForScopes(rt.ScriptBindings, i.Request.Scopes)
+		grantable := grantableRequestScopes(rt, i.Request.Scopes)
+		bindings := d.ScriptBindingsForScopes(rt.ScriptBindings, grantable)
+		unavailable := unavailableRequestBindings(rt, i.Request.Scopes)
 		priorBindings, err := grantedBindings(tx, g, bindings)
 		if err != nil {
 			return err
@@ -155,9 +157,9 @@ func (s *Service) View(ctx context.Context, id, csrf, session string) (d.Authori
 			return err
 		}
 		out.DeveloperHandle = owner.DeveloperHandle
-		out.Requested = i.Request.Scopes
+		out.Requested = grantable
 		out.Required = rt.Required
-		definitions, err := requestedDefinitions(catalog, i.Request.Scopes)
+		definitions, err := requestedDefinitions(catalog, grantable)
 		if err != nil {
 			return err
 		}
@@ -165,12 +167,12 @@ func (s *Service) View(ctx context.Context, id, csrf, session string) (d.Authori
 		if err != nil {
 			return d.ErrUnavailable
 		}
-		i.Presentation = &d.ConsentPresentation{ID: presentationID, Digest: d.ConsentDefinitionsDigest(definitions, bindings), Definitions: definitions, ScriptBindings: bindings, PreparedAt: s.now()}
+		i.Presentation = &d.ConsentPresentation{ID: presentationID, Digest: d.ConsentPresentationDigest(definitions, bindings, unavailable), Definitions: definitions, ScriptBindings: bindings, UnavailableBindings: unavailable, PreparedAt: s.now()}
 		out.ScriptBindings = bindings
 		out.PresentationID = presentationID
 		out.Definitions = definitions
 		if g.Status == "ACTIVE" {
-			out.PreviouslyGranted = g.Scopes
+			out.PreviouslyGranted = d.Difference(g.Scopes, d.UnavailableScriptScopes(rt.ScriptBindings))
 			for _, binding := range bindings {
 				if !d.ContainsScriptBinding(priorBindings, binding) {
 					out.PreviouslyGranted = d.Difference(out.PreviouslyGranted, []string{binding.ScopeName})
@@ -180,8 +182,8 @@ func (s *Service) View(ctx context.Context, id, csrf, session string) (d.Authori
 		if err := tx.SaveInteraction(i); err != nil {
 			return err
 		}
-		if i.Request.Prompt != "consent" && i.Request.Prompt != "login" && g.Status == "ACTIVE" && d.Subset(i.Request.Scopes, g.Scopes) && scriptBindingsSubset(bindings, priorBindings) {
-			out.Redirect, err = s.confirm(ctx, tx, i, ss, i.Request.Scopes, true, true)
+		if i.Request.Prompt != "consent" && i.Request.Prompt != "login" && g.Status == "ACTIVE" && d.Subset(grantable, g.Scopes) && scriptBindingsSubset(bindings, priorBindings) {
+			out.Redirect, err = s.confirm(ctx, tx, i, ss, grantable, true, true)
 			return err
 		}
 		if i.Request.Prompt == "none" {
@@ -231,12 +233,13 @@ func (s *Service) confirm(ctx context.Context, tx port.Tx, i d.Interaction, ss d
 	}
 	// Compare only R's actual definitions, not the global catalog revision. Do
 	// this even for denial so an old tab cannot submit a newer server-side view.
-	catalog, err := s.catalogFor(tx, i.Request.Scopes)
+	grantable := grantableRequestScopes(i.Runtime, i.Request.Scopes)
+	catalog, err := s.catalogFor(tx, grantable)
 	if err != nil {
 		return "", err
 	}
-	definitions, err := requestedDefinitions(catalog, i.Request.Scopes)
-	if err != nil || i.Presentation == nil || !i.Presentation.Valid(i.Request.Scopes) || d.ConsentDefinitionsDigest(definitions, d.ScriptBindingsForScopes(i.Runtime.ScriptBindings, i.Request.Scopes)) != i.Presentation.Digest {
+	definitions, err := requestedDefinitions(catalog, grantable)
+	if err != nil || i.Presentation == nil || !i.Presentation.Valid(i.Request.Scopes) || d.ConsentPresentationDigest(definitions, d.ScriptBindingsForScopes(i.Runtime.ScriptBindings, grantable), unavailableRequestBindings(i.Runtime, i.Request.Scopes)) != i.Presentation.Digest {
 		return "", d.ErrConflict
 	}
 	if !approve {
@@ -259,7 +262,7 @@ func (s *Service) confirm(ctx context.Context, tx port.Tx, i d.Interaction, ss d
 	if _, err := s.checkScopes(tx, rt, i.Request.Scopes); err != nil {
 		return "", err
 	}
-	if !d.ValidScopes(selected) || !d.Contains(selected, "openid") || !d.Subset(rt.Required, selected) || !d.Subset(selected, i.Request.Scopes) {
+	if !d.ValidScopes(selected) || !d.Contains(selected, "openid") || !d.Subset(rt.Required, selected) || !d.Subset(selected, grantableRequestScopes(rt, i.Request.Scopes)) {
 		return "", d.ErrScope
 	}
 	g, err := tx.FindGrant(ss.AuthID, rt.Client.ApplicationID, rt.Client.Channel)

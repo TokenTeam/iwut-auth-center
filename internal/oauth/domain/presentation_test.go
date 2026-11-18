@@ -28,3 +28,26 @@ func TestRequestedDefinitionsDigestIncludesNonJSONMetadata(t *testing.T) {
 		t.Fatal("mutated presentation accepted")
 	}
 }
+
+func TestPresentationRetainsUnavailableOriginalRequestEvidence(t *testing.T) {
+	marker := scriptDomainFixture()
+	marker.Unavailable = true
+	marker.SourceRevision = 0
+	marker.TargetDigest = ""
+	definitions := []Scope{{Name: "openid", Label: "Login", Description: "Identify", Kind: "PROTOCOL", Enabled: true}}
+	presentation := ConsentPresentation{ID: "page", Definitions: definitions, UnavailableBindings: []ScriptBinding{marker}, PreparedAt: time.Now()}
+	presentation.Digest = ConsentPresentationDigest(definitions, nil, presentation.UnavailableBindings)
+	requested := []string{"openid", marker.ScopeName}
+	if !presentation.Valid(requested) || !Subset(requested, presentation.RequestedScopes()) || presentation.Valid([]string{"openid"}) {
+		t.Fatal("presentation lost original request coverage")
+	}
+	presentation.UnavailableBindings[0].VersionID = "0194a000-0000-7000-8000-000000000005"
+	if presentation.Valid(requested) {
+		t.Fatal("unavailable exact target changed without invalidating presentation")
+	}
+	presentation.UnavailableBindings[0] = marker
+	presentation.ScriptBindings = []ScriptBinding{marker}
+	if presentation.Valid(requested) {
+		t.Fatal("unavailable marker entered grantable evidence")
+	}
+}

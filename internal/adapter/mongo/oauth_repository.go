@@ -104,7 +104,7 @@ func oauthGet[T any](tx *oauthTx, kind string, query bson.M) (T, error) {
 		}
 		if kind == "codes" || kind == "access" || kind == "interactions" {
 			runtime := data.Lookup("runtime")
-			if runtime.Type != bson.TypeEmbeddedDocument || !validScriptBindingsBSON(runtime.Document().Lookup("scriptbindings")) {
+			if runtime.Type != bson.TypeEmbeddedDocument || !validRuntimeScriptBindingsBSON(runtime.Document().Lookup("scriptbindings")) {
 				return doc.Data, d.ErrUnavailable
 			}
 		}

@@ -8,7 +8,7 @@ import (
 // checkedScriptBindings resolves only this request's bounded content keys.
 // The runtime originates at the App provider, not at the requesting client.
 func checkedScriptBindings(tx port.Tx, rt d.Runtime, scopes []string, catalog d.Catalog) ([]d.ScriptBinding, error) {
-	if !d.ValidScriptBindings(rt.ScriptBindings, d.Union(rt.Required, rt.Optional)) {
+	if !d.ValidRuntimeScriptBindings(rt.ScriptBindings, rt.Required, rt.Optional) {
 		return nil, d.ErrUnavailable
 	}
 	bindings := d.ScriptBindingsForScopes(rt.ScriptBindings, scopes)
@@ -16,6 +16,9 @@ func checkedScriptBindings(tx port.Tx, rt d.Runtime, scopes []string, catalog d.
 		return nil, nil
 	}
 	for _, binding := range bindings {
+		if binding.Unavailable {
+			return nil, d.ErrScope
+		}
 		matched := false
 		for _, scope := range catalog.Scopes {
 			if scope.Name == binding.ScopeName {
@@ -58,9 +61,10 @@ func grantedBindings(tx port.Tx, grant d.Grant, requested []d.ScriptBinding) ([]
 // effectiveScriptScopes intersects the exact current content with both current
 // consent and the immutable credential ceiling. Names alone never add content.
 func (s *Service) effectiveScriptScopes(tx port.Tx, rt d.Runtime, g d.Grant, scopes []string, ceiling []d.ScriptBinding, catalog d.Catalog) ([]string, []d.ScriptBinding, error) {
-	if !d.ValidScriptBindings(rt.ScriptBindings, d.Union(rt.Required, rt.Optional)) {
+	if !d.ValidRuntimeScriptBindings(rt.ScriptBindings, rt.Required, rt.Optional) {
 		return nil, nil, d.ErrUnavailable
 	}
+	scopes = grantableRequestScopes(rt, scopes)
 	wanted := d.ScriptBindingsForScopes(rt.ScriptBindings, scopes)
 	if len(wanted) == 0 {
 		return scopes, nil, nil
@@ -121,4 +125,14 @@ func scriptBindingsSubset(first, second []d.ScriptBinding) bool {
 		}
 	}
 	return true
+}
+
+// The original request and full App declaration remain intact on interaction.
+// Only this derived set may become a user choice or credential capability.
+func grantableRequestScopes(rt d.Runtime, scopes []string) []string {
+	return d.Difference(scopes, d.UnavailableScriptScopes(rt.ScriptBindings))
+}
+
+func unavailableRequestBindings(rt d.Runtime, scopes []string) []d.ScriptBinding {
+	return d.ScriptBindingsForScopes(rt.ScriptBindings, d.Intersect(scopes, d.UnavailableScriptScopes(rt.ScriptBindings)))
 }

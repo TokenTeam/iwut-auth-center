@@ -13,10 +13,11 @@ import (
 // ConsentPresentation records definitions prepared for one specific consent
 // page, never user profile values. Only explicit confirmation copies it to audit.
 type ConsentPresentation struct {
-	ID, Digest     string
-	Definitions    []Scope
-	ScriptBindings []ScriptBinding
-	PreparedAt     time.Time
+	ID, Digest          string
+	Definitions         []Scope
+	ScriptBindings      []ScriptBinding
+	UnavailableBindings []ScriptBinding `bson:",omitempty"`
+	PreparedAt          time.Time
 }
 
 // RequestedDefinitionsDigest is independent of catalog revision and ordering.
@@ -53,7 +54,7 @@ func writePresentationField(h hash.Hash, value string) {
 }
 
 func (p ConsentPresentation) Valid(requested []string) bool {
-	if p.ID == "" || p.PreparedAt.IsZero() || len(p.Definitions) != len(requested) || !ValidScopes(requested) {
+	if p.ID == "" || p.PreparedAt.IsZero() || len(p.Definitions)+len(p.UnavailableBindings) != len(requested) || !ValidScopes(requested) {
 		return false
 	}
 	names := make([]string, 0, len(p.Definitions))
@@ -63,7 +64,36 @@ func (p ConsentPresentation) Valid(requested []string) bool {
 		}
 		names = append(names, definition.Name)
 	}
-	return ValidScopes(names) && Subset(requested, names) && ValidScriptBindings(p.ScriptBindings, requested) && p.Digest == ConsentDefinitionsDigest(p.Definitions, p.ScriptBindings)
+	unavailableNames := make([]string, 0, len(p.UnavailableBindings))
+	for _, binding := range p.UnavailableBindings {
+		if !binding.Unavailable {
+			return false
+		}
+		unavailableNames = append(unavailableNames, binding.ScopeName)
+	}
+	return ValidScopes(names) && ValidRuntimeScriptBindings(p.UnavailableBindings, nil, unavailableNames) && len(Intersect(names, unavailableNames)) == 0 && Subset(requested, p.RequestedScopes()) && ValidScriptBindings(p.ScriptBindings, names) && p.Digest == ConsentPresentationDigest(p.Definitions, p.ScriptBindings, p.UnavailableBindings)
+}
+
+func (p ConsentPresentation) RequestedScopes() []string {
+	names := make([]string, 0, len(p.Definitions)+len(p.UnavailableBindings))
+	for _, definition := range p.Definitions {
+		names = append(names, definition.Name)
+	}
+	for _, binding := range p.UnavailableBindings {
+		names = append(names, binding.ScopeName)
+	}
+	return Union(names)
+}
+
+func ConsentPresentationDigest(definitions []Scope, bindings, unavailable []ScriptBinding) string {
+	if len(unavailable) == 0 {
+		return ConsentDefinitionsDigest(definitions, bindings)
+	}
+	h := sha256.New()
+	writePresentationField(h, "iwut-consent-definitions-v3")
+	writePresentationField(h, ConsentDefinitionsDigest(definitions, bindings))
+	writePresentationField(h, ScriptBindingsDigest(unavailable))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func ConsentDefinitionsDigest(definitions []Scope, bindings []ScriptBinding) string {

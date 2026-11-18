@@ -146,6 +146,7 @@ func (s *scriptTestStore) SaveRefresh(value d.Refresh) error {
 func (*scriptTestStore) Sector(string) (d.Sector, error) {
 	return d.Sector{ID: "sector", ApplicationID: "app"}, nil
 }
+func (*scriptTestStore) SaveRegistration(d.Registration) error { return nil }
 func (*scriptTestStore) Subject(authID, sector string) (d.Subject, error) {
 	return d.Subject{ID: "subject", AuthID: authID, SectorID: sector}, nil
 }
@@ -166,6 +167,10 @@ func (a scriptTestApp) Runtime(context.Context, d.Client, int32) (d.Runtime, err
 }
 func (a scriptTestApp) Authorize(context.Context, d.Runtime, string) (d.Runtime, error) {
 	return a.store.runtime, nil
+}
+func (a scriptTestApp) Redirects(context.Context, string) (d.RedirectSnapshot, error) {
+	runtime := a.store.runtime
+	return d.RedirectSnapshot{ApplicationID: runtime.Client.ApplicationID, Entries: []d.RedirectEntry{{Channel: runtime.Client.Channel, VersionID: runtime.VersionID, Major: runtime.Major, PublicationRevision: runtime.PublicationRevision}}, URIs: runtime.Redirects, ObservedAt: a.store.now, ValidUntil: a.store.now.Add(5 * time.Second)}, nil
 }
 
 type scriptTestCrypto struct {
@@ -199,6 +204,7 @@ func newScriptService(t *testing.T) (*Service, *scriptTestStore, *scriptTestCryp
 	base.state = consentState{}
 	base.runtime.Client.Type = "CONFIDENTIAL_SECRET"
 	base.runtime.Client.CredentialRevision = 1
+	base.runtime.Redirects = []string{"https://client.example/callback"}
 	binding := scriptBinding("a")
 	base.runtime.ScriptBindings = []d.ScriptBinding{binding}
 	base.runtime.Optional = []string{binding.ScopeName}

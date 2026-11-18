@@ -23,6 +23,9 @@ func validOAuthPresentationBSON(value bson.RawValue) bool {
 	if !validScriptBindingsBSON(raw.Lookup("scriptbindings")) {
 		return false
 	}
+	if !validRuntimeScriptBindingsBSON(raw.Lookup("unavailablebindings")) {
+		return false
+	}
 	if !identityFields(raw, map[string]bson.Type{"id": bson.TypeString, "digest": bson.TypeString, "preparedat": bson.TypeDateTime, "definitions": bson.TypeArray}) {
 		return false
 	}
@@ -67,7 +70,7 @@ func validOAuthConsentAudit(v d.Audit) bool {
 		for _, definition := range v.Presentation.Definitions {
 			names = append(names, definition.Name)
 		}
-		return v.Presentation.Valid(names) && d.Subset(v.Scopes, names)
+		return v.Presentation.Valid(v.Presentation.RequestedScopes()) && d.Subset(v.Scopes, names)
 	case "PRIOR_GRANT_REUSE":
 		return v.ReusedGrantRevision > 0 && v.Presentation == nil
 	default:
@@ -106,8 +109,14 @@ func validOAuthDocument[T any](doc oauthDocument[T]) bool {
 	case d.Grant:
 		return v.ID == doc.ID && v.AuthID != "" && v.ApplicationID != "" && v.AuthID == doc.AuthID && v.ApplicationID == doc.ApplicationID && v.Channel == doc.Channel && d.ValidChannel(v.Channel) && v.Revision > 0 && v.RevocationEpoch > 0 && !v.CreatedAt.IsZero() && !v.UpdatedAt.Before(v.CreatedAt) && d.ValidScopes(v.Scopes) && (v.Status == "ACTIVE" && d.Contains(v.Scopes, "openid") || v.Status == "REVOKED" && len(v.Scopes) == 0)
 	case d.Code:
+		if !d.ValidRuntimeScriptBindings(v.Runtime.ScriptBindings, v.Runtime.Required, v.Runtime.Optional) {
+			return false
+		}
 		return v.AccountRevision > 0 && doc.ID == v.Digest && oauthDigest(v.Digest) && v.ClientID != "" && v.AuthID != "" && v.GrantID != "" && v.Runtime.Client.ID == v.ClientID && v.Runtime.Client.ApplicationID != "" && v.GrantRevision > 0 && v.GrantEpoch > 0 && !v.AuthenticatedAt.IsZero() && v.ExpiresAt.After(v.AuthenticatedAt) && d.ValidScopes(v.Scopes) && d.Contains(v.Scopes, "openid") && d.ValidScriptBindings(v.ScriptBindings, v.Scopes) && (!v.Consumed || v.FamilyID != "")
 	case d.Interaction:
+		if !d.ValidRuntimeScriptBindings(v.Runtime.ScriptBindings, v.Runtime.Required, v.Runtime.Optional) {
+			return false
+		}
 		if v.Presentation != nil && (!oauthDigest(v.Presentation.ID) || !v.Presentation.Valid(v.Request.Scopes)) {
 			return false
 		}
@@ -115,6 +124,9 @@ func validOAuthDocument[T any](doc oauthDocument[T]) bool {
 	case d.Family:
 		return v.AccountRevision > 0 && v.ID == doc.ID && v.ClientID != "" && v.ApplicationID != "" && v.AuthID != "" && v.GrantID != "" && d.ValidMembership(v.Channel, v.TesterID) && v.Major > 0 && v.GrantEpoch > 0 && v.ClientEpoch > 0 && !v.CreatedAt.IsZero() && v.IdleExpiresAt.After(v.CreatedAt) && !v.IdleExpiresAt.After(v.AbsoluteExpiresAt) && v.AbsoluteExpiresAt.Sub(v.CreatedAt) <= 180*24*time.Hour && d.ValidScopes(v.ScopeCeiling) && d.Contains(v.ScopeCeiling, "openid") && d.ValidScriptBindings(v.ScriptCeiling, v.ScopeCeiling)
 	case d.Access:
+		if !d.ValidRuntimeScriptBindings(v.Runtime.ScriptBindings, v.Runtime.Required, v.Runtime.Optional) {
+			return false
+		}
 		return v.AccountRevision > 0 && v.ID != "" && v.AuthID != "" && v.GrantID != "" && v.GrantRevision > 0 && v.GrantEpoch > 0 && v.ClientEpoch > 0 && !v.IssuedAt.IsZero() && v.ExpiresAt.After(v.IssuedAt) && v.Runtime.Client.ID != "" && v.Digest == doc.ID && oauthDigest(v.Digest) && v.FamilyID != "" && !v.ExpiresAt.IsZero() && d.ValidScopes(v.Scopes) && d.Contains(v.Scopes, "openid") && len(v.Audiences) > 0 && d.ValidScriptBindings(v.ScriptBindings, v.Scopes)
 	case d.Refresh:
 		return v.Digest == doc.ID && oauthDigest(v.Digest) && v.FamilyID != ""

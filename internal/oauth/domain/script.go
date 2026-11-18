@@ -16,6 +16,7 @@ type ScriptBinding struct {
 	ScopeName, ResourceID, VersionID, ContentFormat, Digest string
 	ByteLength, SourceRevision                              int64
 	TargetDigest                                            string
+	Unavailable                                             bool `bson:",omitempty"`
 }
 
 func ScriptScopeName(name string) bool { return strings.HasPrefix(name, "script.") }
@@ -34,7 +35,18 @@ func scriptDigest(value string) bool {
 }
 
 func (b ScriptBinding) Valid() bool {
-	return canonicalScriptID(b.ResourceID) && canonicalScriptID(b.VersionID) && b.ScopeName == "script."+b.ResourceID && b.ContentFormat == "json" && scriptDigest(b.Digest) && b.ByteLength > 0 && b.ByteLength <= 1<<20 && b.SourceRevision > 0 && scriptDigest(b.TargetDigest)
+	return !b.Unavailable && b.validIdentity() && b.SourceRevision > 0 && scriptDigest(b.TargetDigest)
+}
+
+func (b ScriptBinding) validIdentity() bool {
+	return canonicalScriptID(b.ResourceID) && canonicalScriptID(b.VersionID) && b.ScopeName == "script."+b.ResourceID && b.ContentFormat == "json" && scriptDigest(b.Digest) && b.ByteLength > 0 && b.ByteLength <= 1<<20
+}
+
+func (b ScriptBinding) validRuntime() bool {
+	if b.Unavailable {
+		return b.validIdentity() && b.SourceRevision == 0 && b.TargetDigest == ""
+	}
+	return b.Valid()
 }
 
 func (b ScriptBinding) ContentEqual(other ScriptBinding) bool {
@@ -78,12 +90,19 @@ func ScriptBindingsForScopes(bindings []ScriptBinding, scopes []string) []Script
 // ValidScriptBindings is a bounded structural check. The trusted provider and
 // Auth registration checks supply the approval and provenance authority.
 func ValidScriptBindings(bindings []ScriptBinding, scopes []string) bool {
-	if len(bindings) > 16 || !ValidScopes(scopes) {
+	return ValidRuntimeScriptBindings(bindings, scopes, nil)
+}
+
+// Runtime evidence keeps unavailable optional declarations without treating
+// them as credential or consent bindings. Absence of source proof is explicit.
+func ValidRuntimeScriptBindings(bindings []ScriptBinding, required, optional []string) bool {
+	scopes := Union(required, optional)
+	if len(bindings) > 16 || !ValidScopes(required) || !ValidScopes(optional) || !ValidScopes(scopes) || len(Intersect(required, optional)) != 0 {
 		return false
 	}
 	seen := map[string]bool{}
 	for _, b := range bindings {
-		if !b.Valid() || seen[b.ScopeName] || !Contains(scopes, b.ScopeName) {
+		if !b.validRuntime() || b.Unavailable && !Contains(optional, b.ScopeName) || seen[b.ScopeName] || !Contains(scopes, b.ScopeName) {
 			return false
 		}
 		seen[b.ScopeName] = true
@@ -94,6 +113,16 @@ func ValidScriptBindings(bindings []ScriptBinding, scopes []string) bool {
 		}
 	}
 	return true
+}
+
+func UnavailableScriptScopes(bindings []ScriptBinding) []string {
+	names := []string{}
+	for _, binding := range bindings {
+		if binding.Unavailable {
+			names = append(names, binding.ScopeName)
+		}
+	}
+	return Union(names)
 }
 
 // ScriptBindingsDigest includes exact run targets and accepted source evidence.

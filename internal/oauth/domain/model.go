@@ -103,7 +103,7 @@ func (r Runtime) Fresh(now time.Time) bool {
 	return !r.ObservedAt.After(now) && r.ValidUntil.After(now) && r.ValidUntil.Sub(r.ObservedAt) > 0 && r.ValidUntil.Sub(r.ObservedAt) <= 5*time.Second
 }
 func (r Runtime) SameTuple(o Runtime) bool {
-	return r.Client == o.Client && r.Major == o.Major && r.AdminID == o.AdminID && r.VersionID == o.VersionID && r.ProfileID == o.ProfileID && r.PublicationRevision == o.PublicationRevision && r.TesterID == o.TesterID && ScriptBindingsDigest(r.ScriptBindings) == ScriptBindingsDigest(o.ScriptBindings)
+	return r.Client == o.Client && r.Major == o.Major && r.AdminID == o.AdminID && r.VersionID == o.VersionID && r.ProfileID == o.ProfileID && r.PublicationRevision == o.PublicationRevision && r.TesterID == o.TesterID && ScriptBindingsDigest(r.ScriptBindings) == ScriptBindingsDigest(o.ScriptBindings) && Subset(UnavailableScriptScopes(r.ScriptBindings), UnavailableScriptScopes(o.ScriptBindings)) && Subset(UnavailableScriptScopes(o.ScriptBindings), UnavailableScriptScopes(r.ScriptBindings))
 }
 
 type RedirectEntry struct {

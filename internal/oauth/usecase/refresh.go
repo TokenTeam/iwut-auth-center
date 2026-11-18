@@ -63,7 +63,10 @@ func (s *Service) currentSnapshot(ctx context.Context, tx port.Tx, f d.Family) (
 	if !grantMatches(g, f.AuthID, f.ApplicationID, f.Channel, f.GrantEpoch) {
 		return rt, g, c, d.ErrGrant
 	}
-	c, err = s.catalogFor(tx, d.Union(rt.Required, rt.Optional))
+	if !d.ValidRuntimeScriptBindings(rt.ScriptBindings, rt.Required, rt.Optional) {
+		return rt, g, c, d.ErrUnavailable
+	}
+	c, err = s.catalogFor(tx, grantableRequestScopes(rt, d.Union(rt.Required, rt.Optional)))
 	return rt, g, c, err
 }
 func (s *Service) Refresh(ctx context.Context, proof d.ClientProof, raw string, requested []string) (d.TokenResponse, error) {
