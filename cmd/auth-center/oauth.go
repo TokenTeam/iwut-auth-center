@@ -30,15 +30,18 @@ import (
 	"iwut-auth-center/internal/oauth/usecase"
 	profiledomain "iwut-auth-center/internal/profile/domain"
 	sp "iwut-auth-center/internal/scope/port"
+	itemport "iwut-auth-center/internal/scopemanagement/port"
 	scopemanagementusecase "iwut-auth-center/internal/scopemanagement/usecase"
 )
 
 type oauthRuntime struct {
-	Grant           *transport.OAuthGrantService
-	Delegation      *transport.OAuthDelegationService
-	HTTP            *transport.OAuthHTTP
-	Catalog         sp.Catalog
-	ScopeManagement *transport.ScopeManagementService
+	Grant             *transport.OAuthGrantService
+	Delegation        *transport.OAuthDelegationService
+	HTTP              *transport.OAuthHTTP
+	Catalog           sp.Catalog
+	ScopeManagement   *transport.ScopeManagementService
+	ScopeItems        itemport.ItemRepository
+	ScriptScopeSource *transport.ScriptScopeSourceService
 }
 
 func provideOAuth(configuration config.Config, db *m.Database, endpoints *transport.UserEndpoints) (*oauthRuntime, func(), error) {
@@ -53,7 +56,7 @@ func newOAuthRuntime(configuration config.Config, db *m.Database, endpoints *tra
 	cleanup := func() {}
 	c := configuration.OAuth
 	if c == nil {
-		if configuration.ScopeManagementEnabled {
+		if configuration.ScopeManagementEnabled || configuration.ScriptScopeSourceEnabled || configuration.ScriptExecutionEnabled {
 			return nil, cleanup, fmt.Errorf("scope management requires persistent OAuth configuration")
 		}
 		cat, err := catalog.NewHardcodedCatalog()
@@ -190,7 +193,7 @@ func newOAuthRuntime(configuration config.Config, db *m.Database, endpoints *tra
 		return fail()
 	}
 	app := oauthclient.New(conn, oauthcrypto.Key{ID: c.ServiceKeyID, Private: service})
-	uc, e := usecase.New(repo, app, crypto, usecase.Config{Issuer: c.Issuer, SectorSuffix: c.SectorSuffix, RefreshEnabled: c.RefreshEnabled, SigningHealthy: func() bool { return oauthclock.Healthy(c.ClockObservationFile) }})
+	uc, e := usecase.New(repo, app, crypto, usecase.Config{Issuer: c.Issuer, SectorSuffix: c.SectorSuffix, RefreshEnabled: c.RefreshEnabled, ScriptEnabled: configuration.ScriptScopeSourceEnabled, ScriptExecutionEnabled: configuration.ScriptExecutionEnabled, SigningHealthy: func() bool { return oauthclock.Healthy(c.ClockObservationFile) }})
 	if e != nil {
 		return fail()
 	}
@@ -210,7 +213,23 @@ func newOAuthRuntime(configuration config.Config, db *m.Database, endpoints *tra
 	if ma.EnsureScopeManagementSchema(ctx, db) != nil || repo.SeedCatalogValidated(ctx, seed, validate) != nil {
 		return fail()
 	}
-	live, e := repo.ReadCatalog(ctx)
+	itemRepository, err := ma.NewScopeItemRepository(repository, seed, validate)
+	if err != nil || ma.EnsureScopeItemSchema(ctx, db) != nil {
+		return fail()
+	}
+	var items itemport.ItemRepository = itemRepository
+	var source *transport.ScriptScopeSourceService
+	if configuration.ScriptScopeSourceEnabled {
+		if itemRepository.Initialize(ctx) != nil {
+			return fail()
+		}
+		limiter, err := deviceprotocol.NewLimiter(deviceprotocol.RateLimits{BeginGlobal: 1000000, CompleteGlobal: 1000000, BeginSource: 300, CompleteLocator: 120, MaxBuckets: 4096})
+		if err != nil {
+			return fail()
+		}
+		source = &transport.ScriptScopeSourceService{Repository: items, Limiter: limiter}
+	}
+	live, e := repo.ReadProviderCatalog(ctx, seed)
 	if e != nil || validate(live.Scopes) != nil {
 		return fail()
 	}
@@ -225,8 +244,11 @@ func newOAuthRuntime(configuration config.Config, db *m.Database, endpoints *tra
 			return fail()
 		}
 		management = transport.NewScopeManagementService(scopemanagementusecase.New(managementRepository, limiter))
+		management.Items = items
+		management.ItemLimiter = limiter
 	}
-	return &oauthRuntime{HTTP: http, Catalog: ma.NewOAuthCatalog(repo), Grant: &transport.OAuthGrantService{Service: uc}, Delegation: delegationService, ScopeManagement: management}, cleanup, nil
+	delegationService.ScriptExecutionEnabled = configuration.ScriptExecutionEnabled
+	return &oauthRuntime{HTTP: http, Catalog: ma.NewOAuthCatalog(repo), Grant: &transport.OAuthGrantService{Service: uc}, Delegation: delegationService, ScopeManagement: management, ScopeItems: items, ScriptScopeSource: source}, cleanup, nil
 }
 
 func validateOAuthCatalogDeployment(scopes []d.Scope, resourcesReady, clockReady, storageEnabled bool, routes map[string]d.Route) error {

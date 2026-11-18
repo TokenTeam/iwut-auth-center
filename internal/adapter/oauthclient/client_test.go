@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"strings"
 	"testing"
 	"time"
 
 	pb "github.com/TokenTeam/iwut-api-proto/gen/go/app_center/v1/oauth_client"
+	scriptpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/script_scope"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -17,10 +19,11 @@ import (
 
 type channelProvider struct {
 	pb.OAuthClientProviderServiceClient
-	t          *testing.T
-	runtime    *pb.RuntimeConfiguration
-	membership string
-	entries    []*pb.PublishedRedirectEntry
+	t                    *testing.T
+	runtime              *pb.RuntimeConfiguration
+	membership           string
+	entries              []*pb.PublishedRedirectEntry
+	expectedScriptDigest string
 }
 
 func (p *channelProvider) GetClientConfiguration(_ context.Context, r *pb.GetClientConfigurationRequest, _ ...grpc.CallOption) (*pb.GetClientConfigurationResponse, error) {
@@ -36,7 +39,55 @@ func (p *channelProvider) ResolveAuthorizationContext(_ context.Context, r *pb.R
 	if r.Channel != p.runtime.Channel {
 		p.t.Fatalf("authorization channel rewritten: %v", r.Channel)
 	}
+	if p.expectedScriptDigest != "" && r.ExpectedRuntimeVersion.GetScriptBindingsDigest() != p.expectedScriptDigest {
+		p.t.Fatal("script comparison evidence omitted", r.ExpectedRuntimeVersion)
+	}
 	return &pb.ResolveAuthorizationContextResponse{Context: &pb.AuthorizationContext{Runtime: p.runtime, AuthId: r.AuthId, TesterMembershipId: proto.String(p.membership)}}, nil
+}
+
+func TestOAuthProviderRejectsMissingAndMismatchedScriptEvidence(t *testing.T) {
+	now := time.Now()
+	resource := "0194a000-0000-7000-8000-000000000003"
+	name := "script." + resource
+	binding := &scriptpb.RuntimeScriptBinding{ScopeName: name, ResourceRef: &scriptpb.ResourceRef{Resource: &scriptpb.ResourceRef_ScriptResource{ScriptResource: &scriptpb.ScriptResourceRef{ResourceId: resource}}}, VersionId: "0194a000-0000-7000-8000-000000000004", ContentFormat: "json", Digest: strings.Repeat("a", 64), ByteLength: 7, SourceRevision: 3, TargetDigest: strings.Repeat("b", 64)}
+	rt := &pb.RuntimeConfiguration{ClientId: "client", ApplicationId: "app", Channel: pb.OAuthChannel_OAUTH_CHANNEL_STABLE, Type: pb.OAuthClientType_OAUTH_CLIENT_TYPE_PUBLIC_PKCE, RpcApiMajor: 1, RegistrationRevision: 1, AuthorizationEpoch: 1, AdminAuthId: "owner", VersionId: "application-version", PublicationRevision: 1, Display: &pb.ApplicationDisplay{ProfileRevisionId: "profile", DisplayName: "App"}, RequiredScopes: []string{"openid"}, OptionalScopes: []string{name}, RedirectUris: []string{"https://client.example/cb"}, ObservedAt: timestamppb.New(now), ValidUntil: timestamppb.New(now.Add(5 * time.Second)), ScriptBindings: []*scriptpb.RuntimeScriptBinding{binding}}
+	client := d.Client{ID: "client", ApplicationID: "app", Channel: "STABLE", Type: "PUBLIC_PKCE", RegistrationRevision: 1, AuthorizationEpoch: 1}
+	resolved, err := runtime(rt, client, 1)
+	if err != nil || len(resolved.ScriptBindings) != 1 || resolved.ScriptBindings[0].ResourceID != resource {
+		t.Fatal("valid script binding", resolved, err)
+	}
+	for _, mutate := range []func(*pb.RuntimeConfiguration){
+		func(v *pb.RuntimeConfiguration) { v.ScriptBindings = nil },
+		func(v *pb.RuntimeConfiguration) { v.ScriptBindings = append(v.ScriptBindings, v.ScriptBindings[0]) },
+		func(v *pb.RuntimeConfiguration) { v.ScriptBindings[0].ResourceRef = nil },
+		func(v *pb.RuntimeConfiguration) { v.ScriptBindings[0].ScopeName = "script.other" },
+		func(v *pb.RuntimeConfiguration) { v.ScriptBindings[0].ContentFormat = "lua" },
+		func(v *pb.RuntimeConfiguration) { v.ScriptBindings[0].Digest = "client-chosen" },
+		func(v *pb.RuntimeConfiguration) { v.ScriptBindings[0].SourceRevision = 0 },
+		func(v *pb.RuntimeConfiguration) {
+			v.ScriptBindings[0].ResourceRef.ProtoReflect().SetUnknown([]byte{0x78, 1})
+		},
+		func(v *pb.RuntimeConfiguration) { v.OptionalScopes = nil },
+	} {
+		malformed := proto.Clone(rt).(*pb.RuntimeConfiguration)
+		mutate(malformed)
+		if _, err := runtime(malformed, client, 1); err == nil {
+			t.Fatal("malformed binding accepted", malformed)
+		}
+	}
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider := &channelProvider{t: t, runtime: proto.Clone(rt).(*pb.RuntimeConfiguration), expectedScriptDigest: d.ScriptBindingsDigest(resolved.ScriptBindings)}
+	consumer := &Client{rpc: provider, key: oauthcrypto.Key{ID: "service", Private: key}}
+	if _, err := consumer.Authorize(t.Context(), resolved, "user"); err != nil {
+		t.Fatal("script snapshot authorization", err)
+	}
+	provider.runtime.ScriptBindings[0].Digest = strings.Repeat("c", 64)
+	if _, err := consumer.Authorize(t.Context(), resolved, "user"); err == nil {
+		t.Fatal("provider changed exact script after initial runtime")
+	}
 }
 func (p *channelProvider) GetApplicationPublishedRedirects(_ context.Context, r *pb.GetApplicationPublishedRedirectsRequest, _ ...grpc.CallOption) (*pb.GetApplicationPublishedRedirectsResponse, error) {
 	return &pb.GetApplicationPublishedRedirectsResponse{Snapshot: &pb.PublishedRedirectSnapshot{ApplicationId: r.ApplicationId, Entries: p.entries, RedirectUris: []string{"https://client.example/cb"}, ObservedAt: p.runtime.ObservedAt, ValidUntil: p.runtime.ValidUntil}}, nil

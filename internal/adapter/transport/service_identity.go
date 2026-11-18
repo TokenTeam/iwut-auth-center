@@ -20,6 +20,9 @@ const (
 	ServiceAuthorizationHeader          = "authorization"
 	PermissionIdentityIssue             = "auth.identity.issue"
 	PermissionScopeCatalogRead          = "auth.scope-catalog.read"
+	PermissionScriptScopeSourceApply    = "auth.script-scope-source.apply"
+	PermissionScriptScopeSourceRead     = "auth.script-scope-source.read"
+	PermissionScriptExecutionIssue      = "auth.script-execution.issue"
 	PermissionDeveloperStatusRead       = "auth.developer-status.read"
 	PermissionSystemPrincipalResolve    = "auth.system-principal.resolve"
 	PurposeAppCenterReviewAutoRejection = "app-center.review-auto-rejection"
@@ -97,7 +100,7 @@ func NewServiceIdentityVerifier(configuration config.Config) (*ServiceIdentityVe
 		for _, permission := range registration.Permissions {
 			switch permission {
 			case PermissionOwnerExitRead, PermissionOAuthDelegationIssue, PermissionIdentityIssue, PermissionScopeCatalogRead, PermissionDeveloperStatusRead, PermissionSystemPrincipalResolve,
-				PermissionApplicationClosureApply, PermissionApplicationClosureRead:
+				PermissionApplicationClosureApply, PermissionApplicationClosureRead, PermissionScriptScopeSourceApply, PermissionScriptScopeSourceRead, PermissionScriptExecutionIssue:
 				permissions[permission] = struct{}{}
 			default:
 				return nil, fmt.Errorf("service identity verifier: unknown permission %q", permission)

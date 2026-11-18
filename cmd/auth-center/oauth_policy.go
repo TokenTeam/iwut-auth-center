@@ -59,6 +59,11 @@ func loadOAuthRoutes(path string, uc *usecase.Service) (*transport.OAuthDelegati
 		if _, ok := out.Routes[r.ID]; ok {
 			return nil, fmt.Errorf("duplicate OAuth route")
 		}
+		for _, scope := range r.Scopes {
+			if d.ScriptScopeName(scope) {
+				return nil, fmt.Errorf("script scopes require exact execution authorization")
+			}
+		}
 		for _, old := range out.Routes {
 			if old.Protocol == r.Protocol && old.Method == r.Method && (r.Protocol == "GRPC" || oauthPathsOverlap(old.Path, r.Path)) {
 				return nil, fmt.Errorf("ambiguous OAuth routes")

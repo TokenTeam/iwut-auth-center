@@ -6,7 +6,10 @@ import (
 	"io"
 	"unicode/utf8"
 
+	delegationpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/oauth_delegation"
+	catalogpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/scope_catalog"
 	pb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/scope_management"
+	sourcepb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/script_scope_source"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -22,6 +25,20 @@ func scopeManagementRequest(value any) proto.Message {
 	case *pb.ChangeScopeCatalogRequest:
 		return request
 	case *pb.GetScopeCatalogOperationRequest:
+		return request
+	case *pb.GetManagedScopeRequest:
+		return request
+	case *pb.ListManagedScopesRequest:
+		return request
+	case *pb.ChangeManagedScopeRequest:
+		return request
+	case *catalogpb.BatchGetScopeDefinitionsRequest:
+		return request
+	case *sourcepb.ApplyScopeSourceStateRequest:
+		return request
+	case *sourcepb.GetScopeSourceOperationRequest:
+		return request
+	case *delegationpb.IssueScriptExecutionContextRequest:
 		return request
 	}
 	return nil
@@ -91,7 +108,7 @@ func strictScopeManagementWire(data []byte, descriptor protoreflect.MessageDescr
 			if field.Kind() == protoreflect.MessageKind && !strictScopeManagementWire(body, field.Message()) || field.Kind() == protoreflect.StringKind && !utf8.Valid(body) {
 				return false
 			}
-		case protoreflect.Int64Kind, protoreflect.BoolKind:
+		case protoreflect.Int32Kind, protoreflect.Int64Kind, protoreflect.BoolKind:
 			if wireType != protowire.VarintType {
 				return false
 			}

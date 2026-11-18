@@ -8,6 +8,7 @@ import (
 
 	dp "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/oauth_delegation"
 	gp "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/oauth_grant"
+	scriptpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/script_scope"
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	kt "github.com/go-kratos/kratos/v2/transport"
 	"google.golang.org/grpc/codes"
@@ -25,7 +26,30 @@ type OAuthGrantService struct {
 }
 
 func oauthGrantMethod(method string) bool {
-	return method == gp.OAuthGrantService_ListOwnApplicationGrants_FullMethodName || method == gp.OAuthGrantService_RevokeOwnApplicationGrant_FullMethodName
+	return method == gp.OAuthGrantService_ListOwnApplicationGrants_FullMethodName || method == gp.OAuthGrantService_RevokeOwnApplicationGrant_FullMethodName || method == gp.OAuthGrantService_ListOwnScriptBindings_FullMethodName
+}
+
+func (h *OAuthGrantService) ListOwnScriptBindings(ctx context.Context, r *gp.ListOwnScriptBindingsRequest) (*gp.ListOwnScriptBindingsResponse, error) {
+	raw, err := oauthSession(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	limit := int(r.GetPageSize())
+	if r.PageSize == nil {
+		limit = 20
+	}
+	if h.Service == nil {
+		return nil, oauthRPCError(d.ErrUnavailable)
+	}
+	page, err := h.Service.ListOwnScriptBindings(ctx, raw, r.GrantId, r.Cursor, limit)
+	if err != nil {
+		return nil, oauthRPCError(err)
+	}
+	out := &gp.ListOwnScriptBindingsResponse{Bindings: make([]*scriptpb.RuntimeScriptBinding, 0, len(page.Bindings)), NextCursor: page.NextCursor}
+	for _, binding := range page.Bindings {
+		out.Bindings = append(out.Bindings, &scriptpb.RuntimeScriptBinding{ScopeName: binding.ScopeName, ResourceRef: scriptResourceRef(binding.ResourceID), VersionId: binding.VersionID, ContentFormat: binding.ContentFormat, Digest: binding.Digest, ByteLength: binding.ByteLength, SourceRevision: binding.SourceRevision, TargetDigest: binding.TargetDigest})
+	}
+	return out, nil
 }
 func oauthSession(ctx context.Context, r proto.Message) (string, error) {
 	if r == nil || !r.ProtoReflect().IsValid() || hasUnknown(r) || proto.Size(r) > 16*1024 {
@@ -113,10 +137,45 @@ type OAuthDelegationCaller struct {
 }
 type OAuthDelegationService struct {
 	dp.UnimplementedOAuthDelegationServiceServer
-	Service *usecase.Service
-	Digest  string
-	Routes  map[string]d.Route
-	Callers map[string]OAuthDelegationCaller
+	Service                *usecase.Service
+	Digest                 string
+	Routes                 map[string]d.Route
+	Callers                map[string]OAuthDelegationCaller
+	ScriptExecutionEnabled bool
+}
+
+func (h *OAuthDelegationService) IssueScriptExecutionContext(ctx context.Context, r *dp.IssueScriptExecutionContextRequest) (*dp.IssueScriptExecutionContextResponse, error) {
+	if !h.ScriptExecutionEnabled {
+		return nil, transportStatus(codes.Unimplemented, "OAUTH_SCRIPT_EXECUTION_DISABLED", "script execution is disabled")
+	}
+	caller, ok := serviceIdentityFromContext(ctx)
+	if !ok || caller.ServiceID != "iwut-app-center" || !caller.HasPermission(PermissionScriptExecutionIssue) {
+		return nil, oauthRPCError(d.ErrInsufficient)
+	}
+	if !validScopeManagementMessage(r) || proto.Size(r) > 8*1024 {
+		return nil, oauthRPCError(d.ErrRequest)
+	}
+	tr, ok := kt.FromServerContext(ctx)
+	if !ok {
+		return nil, oauthRPCError(d.ErrToken)
+	}
+	for _, header := range []string{"x-iwut-session", "x-iwut-identity", "cookie"} {
+		if len(tr.RequestHeader().Values(header)) != 0 {
+			return nil, oauthRPCError(d.ErrToken)
+		}
+	}
+	values := tr.RequestHeader().Values("x-iwut-access-token")
+	if len(values) != 1 || !canonicalSessionToken(values[0]) {
+		return nil, oauthRPCError(d.ErrToken)
+	}
+	if h.Service == nil {
+		return nil, oauthRPCError(d.ErrUnavailable)
+	}
+	out, err := h.Service.ScriptExecution(ctx, values[0], d.ScriptExecutionRequest{ScopeName: r.ScopeName, ResourceID: scriptResourceID(r.ResourceRef), VersionID: r.VersionId, ApplicationVersionID: r.ApplicationVersionId})
+	if err != nil {
+		return nil, oauthRPCError(err)
+	}
+	return &dp.IssueScriptExecutionContextResponse{DelegationToken: out.Token, ExpiresAt: timestamppb.New(out.ExpiresAt)}, nil
 }
 
 func (h *OAuthDelegationService) IssueDelegationContext(ctx context.Context, r *dp.IssueDelegationContextRequest) (*dp.IssueDelegationContextResponse, error) {

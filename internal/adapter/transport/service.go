@@ -8,6 +8,7 @@ import (
 
 	scopecatalogv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/scope_catalog"
 	"iwut-auth-center/internal/scope/domain"
+	itemport "iwut-auth-center/internal/scopemanagement/port"
 )
 
 type GetScopeCatalogSnapshotHandler interface {
@@ -17,6 +18,7 @@ type GetScopeCatalogSnapshotHandler interface {
 type ScopeCatalogService struct {
 	scopecatalogv1.UnimplementedScopeCatalogServer
 	handler GetScopeCatalogSnapshotHandler
+	Items   itemport.ItemRepository
 }
 
 func NewScopeCatalogService(handler GetScopeCatalogSnapshotHandler) *ScopeCatalogService {

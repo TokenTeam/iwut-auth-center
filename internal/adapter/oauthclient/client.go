@@ -5,6 +5,7 @@ package oauthclient
 import (
 	"context"
 	"net/url"
+	"sort"
 	"time"
 
 	pb "github.com/TokenTeam/iwut-api-proto/gen/go/app_center/v1/oauth_client"
@@ -102,6 +103,19 @@ func runtime(v *pb.RuntimeConfiguration, cl d.Client, major int32) (d.Runtime, e
 		}
 	}
 	r := d.Runtime{Client: cl, Major: major, AdminID: v.AdminAuthId, VersionID: v.VersionId, ProfileID: v.Display.ProfileRevisionId, DisplayName: v.Display.DisplayName, PublicationRevision: v.PublicationRevision, Redirects: v.RedirectUris, Required: v.RequiredScopes, Optional: v.OptionalScopes, ObservedAt: v.ObservedAt.AsTime(), ValidUntil: v.ValidUntil.AsTime()}
+	if len(v.ScriptBindings) > 16 {
+		return d.Runtime{}, d.ErrUnavailable
+	}
+	for _, binding := range v.ScriptBindings {
+		if binding == nil || len(binding.ProtoReflect().GetUnknown()) != 0 || binding.ResourceRef == nil || len(binding.ResourceRef.ProtoReflect().GetUnknown()) != 0 || binding.ResourceRef.GetScriptResource() == nil || len(binding.ResourceRef.GetScriptResource().ProtoReflect().GetUnknown()) != 0 {
+			return d.Runtime{}, d.ErrUnavailable
+		}
+		r.ScriptBindings = append(r.ScriptBindings, d.ScriptBinding{ScopeName: binding.ScopeName, ResourceID: binding.ResourceRef.GetScriptResource().ResourceId, VersionID: binding.VersionId, ContentFormat: binding.ContentFormat, Digest: binding.Digest, ByteLength: binding.ByteLength, SourceRevision: binding.SourceRevision, TargetDigest: binding.TargetDigest})
+	}
+	if !d.ValidScriptBindings(r.ScriptBindings, d.Union(r.Required, r.Optional)) {
+		return d.Runtime{}, d.ErrUnavailable
+	}
+	sort.Slice(r.ScriptBindings, func(i, j int) bool { return r.ScriptBindings[i].ScopeName < r.ScriptBindings[j].ScopeName })
 	if !r.Fresh(time.Now()) {
 		return d.Runtime{}, d.ErrUnavailable
 	}
@@ -125,7 +139,11 @@ func (c *Client) Authorize(ctx context.Context, rt d.Runtime, auth string) (d.Ru
 		return d.Runtime{}, err
 	}
 	defer cancel()
-	r, err := c.rpc.ResolveAuthorizationContext(ctx, &pb.ResolveAuthorizationContextRequest{ClientId: rt.Client.ID, AuthId: auth, Channel: channelProto(rt.Client.Channel), RpcApiMajor: rt.Major, ExpectedRegistrationRevision: rt.Client.RegistrationRevision, ExpectedRuntimeVersion: &pb.RuntimeVersion{VersionId: rt.VersionID, PublicationRevision: rt.PublicationRevision, ProfileRevisionId: rt.ProfileID, AdminAuthId: rt.AdminID}})
+	expectedBindingsDigest := ""
+	if len(rt.ScriptBindings) > 0 {
+		expectedBindingsDigest = d.ScriptBindingsDigest(rt.ScriptBindings)
+	}
+	r, err := c.rpc.ResolveAuthorizationContext(ctx, &pb.ResolveAuthorizationContextRequest{ClientId: rt.Client.ID, AuthId: auth, Channel: channelProto(rt.Client.Channel), RpcApiMajor: rt.Major, ExpectedRegistrationRevision: rt.Client.RegistrationRevision, ExpectedRuntimeVersion: &pb.RuntimeVersion{VersionId: rt.VersionID, PublicationRevision: rt.PublicationRevision, ProfileRevisionId: rt.ProfileID, AdminAuthId: rt.AdminID, ScriptBindingsDigest: expectedBindingsDigest}})
 	if err != nil {
 		return d.Runtime{}, providerError(err, d.ErrGrant)
 	}
@@ -136,6 +154,9 @@ func (c *Client) Authorize(ctx context.Context, rt d.Runtime, auth string) (d.Ru
 	out, err := runtime(v.Runtime, rt.Client, rt.Major)
 	if err != nil {
 		return out, err
+	}
+	if d.ScriptBindingsDigest(out.ScriptBindings) != d.ScriptBindingsDigest(rt.ScriptBindings) {
+		return d.Runtime{}, d.ErrGrant
 	}
 	out.TesterID = v.GetTesterMembershipId()
 	return out, nil

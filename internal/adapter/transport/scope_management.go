@@ -9,20 +9,27 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/timestamppb"
-
 	d "iwut-auth-center/internal/scopemanagement/domain"
+	managementport "iwut-auth-center/internal/scopemanagement/port"
 	"iwut-auth-center/internal/scopemanagement/usecase"
 )
 
 const scopeManagementMessageLimit = 128 * 1024
 
 func scopeManagementMethod(operation string) bool {
-	return operation == pb.ScopeManagementService_GetManagedScopeCatalog_FullMethodName || operation == pb.ScopeManagementService_ChangeScopeCatalog_FullMethodName || operation == pb.ScopeManagementService_GetScopeCatalogOperation_FullMethodName
+	switch operation {
+	case pb.ScopeManagementService_GetManagedScopeCatalog_FullMethodName, pb.ScopeManagementService_ChangeScopeCatalog_FullMethodName, pb.ScopeManagementService_GetScopeCatalogOperation_FullMethodName,
+		pb.ScopeManagementService_GetManagedScope_FullMethodName, pb.ScopeManagementService_ListManagedScopes_FullMethodName, pb.ScopeManagementService_ChangeManagedScope_FullMethodName, pb.ScopeManagementService_GetManagedScopeOperation_FullMethodName:
+		return true
+	}
+	return false
 }
 
 type ScopeManagementService struct {
 	pb.UnimplementedScopeManagementServiceServer
-	service *usecase.Service
+	service     *usecase.Service
+	Items       managementport.ItemRepository
+	ItemLimiter managementport.Limiter
 }
 
 func NewScopeManagementService(service *usecase.Service) *ScopeManagementService {
@@ -64,30 +71,13 @@ func (s *ScopeManagementService) ChangeScopeCatalog(ctx context.Context, req *pb
 	}
 	command := d.Command{ActorAuthID: actor, OperationID: req.OperationId, ExpectedRevision: req.GetExpectedRevision(), ExpectedDigest: req.ExpectedDigest, Reason: req.Reason, Changes: make([]d.Change, 0, len(req.Changes))}
 	for _, change := range req.Changes {
-		if change == nil {
+		parsed, valid := parseScopeChange(change)
+		if !valid {
 			return nil, scopeManagementError(d.ErrInvalid)
 		}
-		switch branch := change.Change.(type) {
-		case *pb.ScopeChange_Register:
-			if branch.Register == nil || branch.Register.Definition == nil || branch.Register.Definition.Enabled == nil {
-				return nil, scopeManagementError(d.ErrInvalid)
-			}
-			definition := branch.Register.Definition
-			command.Changes = append(command.Changes, d.Change{Kind: "REGISTER", Definition: d.Definition{Name: definition.Name, Label: definition.Label, Description: definition.Description, Kind: definition.Kind, Audience: definition.Audience, ProfileField: definition.ProfileField, Enabled: definition.GetEnabled()}, Contract: branch.Register.Contract, ProviderEvidence: branch.Register.ProviderEvidence})
-		case *pb.ScopeChange_CorrectText:
-			if branch.CorrectText == nil {
-				return nil, scopeManagementError(d.ErrInvalid)
-			}
-			command.Changes = append(command.Changes, d.Change{Kind: "CORRECT_TEXT", Name: branch.CorrectText.Name, Label: branch.CorrectText.Label, Description: branch.CorrectText.Description})
-		case *pb.ScopeChange_SetEnabled:
-			if branch.SetEnabled == nil || branch.SetEnabled.Enabled == nil {
-				return nil, scopeManagementError(d.ErrInvalid)
-			}
-			command.Changes = append(command.Changes, d.Change{Kind: "SET_ENABLED", Name: branch.SetEnabled.Name, Enabled: branch.SetEnabled.GetEnabled()})
-		default:
-			return nil, scopeManagementError(d.ErrInvalid)
-		}
+		command.Changes = append(command.Changes, parsed)
 	}
+
 	if s.service == nil {
 		return nil, scopeManagementError(d.ErrUnavailable)
 	}
@@ -153,6 +143,9 @@ func scopeManagementUnknownFree(message protoreflect.Message) bool {
 }
 
 func scopeManagementError(err error) error {
+	if errors.Is(err, d.ErrSourceNotFound) {
+		err = d.ErrNotFound
+	}
 	code, reason := codes.Unavailable, d.ErrUnavailable.Error()
 	for _, entry := range []struct {
 		err  error

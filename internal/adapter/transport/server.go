@@ -49,11 +49,13 @@ import (
 	scopecatalogv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/scope_catalog"
 	scopemanagementpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/scope_management"
 	scriptpermissionpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/script_permission"
+	scriptssourcepb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/script_scope_source"
 	sessionmanagementpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/session_management"
 	systemprincipalv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/system_principal"
 	profilev1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/user_profile"
 	emailaccountv3 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v3/email_account"
 	profiledomain "iwut-auth-center/internal/profile/domain"
+	itemport "iwut-auth-center/internal/scopemanagement/port"
 )
 
 type ServerConfig struct {
@@ -64,6 +66,8 @@ type ServerConfig struct {
 	DeveloperWithdrawal          *DeveloperWithdrawalService
 	OAuthGrant                   *OAuthGrantService
 	OAuthDelegation              *OAuthDelegationService
+	ScriptScopeSource            *ScriptScopeSourceService
+	ScopeItems                   itemport.ItemRepository
 	OAuth                        *OAuthHTTP
 	Background                   kt.Server
 	HTTPAddr                     string
@@ -202,6 +206,9 @@ func newGRPCServer(
 	if configuration.OAuthDelegation != nil {
 		dp.RegisterOAuthDelegationServiceServer(server, configuration.OAuthDelegation)
 	}
+	if configuration.ScriptScopeSource != nil {
+		scriptssourcepb.RegisterScriptScopeSourceServiceServer(server, configuration.ScriptScopeSource)
+	}
 	emailService := NewEmailBindingService(nil)
 	if endpoints := configuration.UserEndpoints; endpoints != nil && endpoints.EmailBinding != nil {
 		emailService = endpoints.EmailBinding
@@ -276,7 +283,9 @@ func newGRPCServer(
 			identityv1.RegisterUserIdentityServiceServer(server, endpoints.IdentityIssuance)
 		}
 	}
-	scopecatalogv1.RegisterScopeCatalogServer(server, service)
+	catalogService := *service
+	catalogService.Items = configuration.ScopeItems
+	scopecatalogv1.RegisterScopeCatalogServer(server, &catalogService)
 	developerstatusv1.RegisterDeveloperStatusDirectoryServer(server, developerStatusService)
 	systemprincipalv1.RegisterSystemPrincipalDirectoryServer(server, systemPrincipalService)
 	return server

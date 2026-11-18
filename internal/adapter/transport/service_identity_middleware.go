@@ -71,9 +71,16 @@ func permissionForOperation(operation string) (string, bool) {
 		return PermissionOwnerExitRead, true
 	case "/auth_center.v1.oauth_delegation.OAuthDelegationService/IssueDelegationContext":
 		return PermissionOAuthDelegationIssue, true
+	case "/auth_center.v1.oauth_delegation.OAuthDelegationService/IssueScriptExecutionContext":
+		return PermissionScriptExecutionIssue, true
+	case "/auth_center.v1.script_scope_source.ScriptScopeSourceService/ApplyScopeSourceState":
+		return PermissionScriptScopeSourceApply, true
+	case "/auth_center.v1.script_scope_source.ScriptScopeSourceService/GetScopeSourceOperation":
+		return PermissionScriptScopeSourceRead, true
 	case identityv1.UserIdentityService_IssueUserIdentityFromSession_FullMethodName:
 		return PermissionIdentityIssue, true
-	case scopecatalogv1.ScopeCatalog_GetScopeCatalogSnapshot_FullMethodName:
+	case scopecatalogv1.ScopeCatalog_GetScopeCatalogSnapshot_FullMethodName,
+		"/auth_center.v1.scope_catalog.ScopeCatalog/BatchGetScopeDefinitions":
 		return PermissionScopeCatalogRead, true
 	case developerstatusv1.DeveloperStatusDirectory_BatchGetDeveloperStatuses_FullMethodName:
 		return PermissionDeveloperStatusRead, true
@@ -93,8 +100,12 @@ func serviceIdentityError(err error, operation string) error {
 		switch operation {
 		case identityv1.UserIdentityService_IssueUserIdentityFromSession_FullMethodName:
 			reason = ReasonIdentityIssuanceForbidden
-		case scopecatalogv1.ScopeCatalog_GetScopeCatalogSnapshot_FullMethodName:
+		case scopecatalogv1.ScopeCatalog_GetScopeCatalogSnapshot_FullMethodName,
+			"/auth_center.v1.scope_catalog.ScopeCatalog/BatchGetScopeDefinitions":
 			reason = ReasonScopeCatalogReadForbidden
+		case "/auth_center.v1.script_scope_source.ScriptScopeSourceService/ApplyScopeSourceState",
+			"/auth_center.v1.script_scope_source.ScriptScopeSourceService/GetScopeSourceOperation":
+			reason = "ERROR_REASON_SCRIPT_SCOPE_SOURCE_FORBIDDEN"
 		case developerstatusv1.DeveloperStatusDirectory_BatchGetDeveloperStatuses_FullMethodName:
 			reason = ReasonDeveloperStatusReadForbidden
 		case systemprincipalv1.SystemPrincipalDirectory_ResolveSystemPrincipal_FullMethodName:

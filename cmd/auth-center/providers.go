@@ -81,7 +81,7 @@ func provideServerConfig(configuration config.Config, endpoints *transport.UserE
 		copyEndpoints.ScopeManagement = oauth.ScopeManagement
 		endpoints = &copyEndpoints
 	}
-	return transport.ServerConfig{ApplicationClosure: applicationClosure.Closure, ApplicationCloseReauth: applicationClosure.Reauth, Background: applicationClosure.Worker, AccountClosure: closure.Service, OwnerExitDecision: owner.Decision, DeveloperWithdrawal: owner.Withdrawal, HTTPAddr: configuration.HTTPAddr, GRPCAddr: configuration.GRPCAddr, UserEndpoints: endpoints, OAuth: oauth.HTTP, OAuthGrant: oauth.Grant, OAuthDelegation: oauth.Delegation}
+	return transport.ServerConfig{ApplicationClosure: applicationClosure.Closure, ApplicationCloseReauth: applicationClosure.Reauth, Background: applicationClosure.Worker, AccountClosure: closure.Service, OwnerExitDecision: owner.Decision, DeveloperWithdrawal: owner.Withdrawal, HTTPAddr: configuration.HTTPAddr, GRPCAddr: configuration.GRPCAddr, UserEndpoints: endpoints, OAuth: oauth.HTTP, OAuthGrant: oauth.Grant, OAuthDelegation: oauth.Delegation, ScopeItems: oauth.ScopeItems, ScriptScopeSource: oauth.ScriptScopeSource}
 }
 
 func provideServerConfigWithObservability(configuration config.Config, endpoints *transport.UserEndpoints, oauth *oauthRuntime, owner *ownerExitRuntime, closure *accountClosureRuntime, applicationClosure *applicationClosureRuntime, observability *observabilityRuntime, readiness *readinessState) transport.ServerConfig {

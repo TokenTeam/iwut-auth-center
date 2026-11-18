@@ -685,7 +685,8 @@ Registration is limited to already delivered providers in the manifest and
 requires an immutable permission contract and implementation evidence reference.
 Names cannot be deleted/reused or acquire new meanings. A new meaning needs a new
 name, App declaration/review and user consent; it never widens old credentials.
-Catalog capacity remains 32 including disabled definitions.
+The legacy whole-catalog interface has a 32-entry budget including disabled definitions.
+The per-item mode described below supports a growing dynamic catalog.
 
 Catalog changes, immutable audit, contracts and operation receipts commit
 atomically. Repeating an identical operation ID returns its original receipt;
@@ -706,6 +707,57 @@ Consent pages bind a per-view presentation identifier to the definitions actuall
 requested. Confirmation submits that identifier; relevant wording changes or an
 older tab require re-display, while unrelated catalog changes do not invalidate
 consent. Existing grants are not rewritten. UC035 host RPC remains a separate draft.
+
+### Per-item scopes and exact script content
+
+`AUTH_SCRIPT_SCOPE_SOURCE_ENABLED` defaults to false. Enabling it requires the
+persistent OAuth manifest and resource-provider readiness. Startup validates the
+per-item baseline and persistently switches directory writes to single-item
+mode. `ChangeManagedScope` uses one `expectedRevision`, an operation ID and a
+reason. `GetManagedScope`, `ListManagedScopes` and `GetManagedScopeOperation`
+share the complete administrator gate. Lists default to 50 entries and allow
+up to 100. Once item mode is active, administrators continue using these methods
+after the source switch is turned off. The legacy full snapshot returns an
+explicit unavailable result when its complete response exceeds its budget.
+
+Internal `BatchGetScopeDefinitions` reads up to 32 exact names in one snapshot,
+with an explicit result for missing definitions. It requires
+`auth.scope-catalog.read`. Static provider startup verification and OAuth
+runtime checks read bounded subsets as the dynamic catalog grows.
+
+The native-only `ScriptScopeSourceService` accepts `ApplyScopeSourceState` and
+`GetScopeSourceOperation`. The trusted caller is `iwut-app-center`, with
+`auth.script-scope-source.apply` and `auth.script-scope-source.read` respectively.
+Each operation carries one resource-state or immutable-content aggregate and
+has an 8 KiB request budget. Resource targets use their App-owned source revision;
+platform enablement remains administrator-owned. Receipts distinguish APPLIED,
+NO_CHANGE and SUPERSEDED, and bind both requested and accepted target versions.
+Resource and content aggregates advance independently, preserving historical
+content when newer resource states arrive first.
+
+Script consent uses resource ID, execution format and SHA-256 of the exact UTF-8
+content. Same-content versions reuse valid consent. Different contents coexist
+in grant-owned rows, and scope revocation advances a per-scope marker. Code,
+access and refresh credentials retain their original finite content ceilings.
+Declining an optional script leaves the other selected permissions available.
+`ListOwnScriptBindings` provides a bounded Session-authenticated page for the
+owner of a grant, including continuation across revoked historical rows.
+
+`AUTH_SCRIPT_EXECUTION_ENABLED` also defaults to false and requires the source
+feature and healthy signing-clock configuration. The native-only
+`IssueScriptExecutionContext` additionally requires trusted App service permission
+`auth.script-execution.issue` and the application's opaque access token. Auth
+resolves the current App context, verifies the selected resource/version and
+content ceiling, then signs an `iwut-script-execution+jwt` proof for the fixed
+App audience and SCRIPT_EXECUTION purpose. Its lifetime is at most five seconds,
+bounded by the access token and App snapshot. The resource consumer and official
+host must verify this proof against the actual content before executing it.
+The existing ordinary-user independent script download keeps its own App rules
+and creates no third-party application consent.
+
+The candidate API and Auth backend require unified API/App provider integration
+and execution-consumer verification before this feature is enabled. UC035 host
+interaction and Bridge delivery retain their own acceptance and verification.
 
 OAuth scope entries use `Kind=PROTOCOL`, `RESOURCE`, or `USERINFO_PROFILE`.
 A `USERINFO_PROFILE` entry must have an empty `Audience`, set `ProfileField` to an

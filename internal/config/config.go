@@ -43,6 +43,8 @@ type LookupEnv func(key string) (value string, found bool)
 
 type Config struct {
 	ScopeManagementEnabled          bool
+	ScriptScopeSourceEnabled        bool
+	ScriptExecutionEnabled          bool
 	ManagedUserSearchEnabled        bool
 	PasswordManagement              bool
 	PasswordLogin                   bool
@@ -309,6 +311,10 @@ func Load(lookup LookupEnv) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	scriptScopeSourceEnabled, scriptExecutionEnabled, err := loadScriptScopes(lookup, oauth)
+	if err != nil {
+		return Config{}, err
+	}
 	applicationUserStorage, err := loadApplicationUserStorage(lookup, oauth, userEndpoints)
 	if err != nil {
 		return Config{}, err
@@ -319,6 +325,8 @@ func Load(lookup LookupEnv) (Config, error) {
 	}
 	return Config{
 		ScopeManagementEnabled:          scopeManagementEnabled,
+		ScriptScopeSourceEnabled:        scriptScopeSourceEnabled,
+		ScriptExecutionEnabled:          scriptExecutionEnabled,
 		CredentialManagement:            credentialManagement,
 		ApplicationOperationsPermission: applicationOperationsPermission,
 		ScriptPermission:                scriptPermission,
