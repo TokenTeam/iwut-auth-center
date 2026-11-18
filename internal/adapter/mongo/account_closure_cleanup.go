@@ -380,6 +380,10 @@ func (r *AccountClosureRepository) Cleanup(ctx context.Context, id string, now t
 			done, e = r.deleteBatch(tx, PasswordResetCollection, bson.M{"authId": authID}, limit)
 		case 25:
 			done, e = r.deleteBatch(tx, PasswordLoginCollection, bson.M{"authId": authID}, limit)
+		case 26:
+			done, e = r.deleteBatch(tx, scriptGrantCollection, bson.M{"authId": authID}, limit)
+		case 27:
+			done, e = r.deleteBatch(tx, scriptConsentEpochCollection, bson.M{"authId": authID}, limit)
 		default:
 			complete = true
 		}
@@ -389,7 +393,7 @@ func (r *AccountClosureRepository) Cleanup(ctx context.Context, id string, now t
 		if done {
 			task.Step++
 		}
-		if task.Step > 25 {
+		if task.Step > 27 {
 			complete = true
 		}
 		_, e = r.auth.database.Collection(AccountClosureTaskCollection).UpdateOne(tx, bson.M{"operationId": id}, bson.M{"$set": bson.M{"step": task.Step, "localComplete": complete, "lastAttemptAt": now}})

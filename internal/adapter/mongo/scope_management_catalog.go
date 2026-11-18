@@ -11,7 +11,7 @@ import (
 	d "iwut-auth-center/internal/scopemanagement/domain"
 )
 
-func readManagedCatalog(ctx context.Context, db *m.Database) (od.Catalog, error) {
+func readLegacyManagedCatalog(ctx context.Context, db *m.Database) (od.Catalog, error) {
 	var raw, marker, runtime bson.Raw
 	if db.Collection(AuthenticationRuntimeCollection).FindOne(ctx, bson.M{"_id": "authentication"}).Decode(&runtime) != nil {
 		return od.Catalog{}, d.ErrUnavailable

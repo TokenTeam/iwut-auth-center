@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	d "iwut-auth-center/internal/oauth/domain"
 	"iwut-auth-center/internal/oauth/port"
+	"math"
 	"net/url"
 	"time"
 )
@@ -137,6 +138,11 @@ func (s *Service) View(ctx context.Context, id, csrf, session string) (d.Authori
 		if err != nil && !missing(err) {
 			return err
 		}
+		bindings := d.ScriptBindingsForScopes(rt.ScriptBindings, i.Request.Scopes)
+		priorBindings, err := grantedBindings(tx, g, bindings)
+		if err != nil {
+			return err
+		}
 		i.AccountRevision = ss.AccountRevision
 		i.AuthID = ss.AuthID
 		i.SessionID = ss.ID
@@ -159,16 +165,22 @@ func (s *Service) View(ctx context.Context, id, csrf, session string) (d.Authori
 		if err != nil {
 			return d.ErrUnavailable
 		}
-		i.Presentation = &d.ConsentPresentation{ID: presentationID, Digest: d.RequestedDefinitionsDigest(definitions), Definitions: definitions, PreparedAt: s.now()}
+		i.Presentation = &d.ConsentPresentation{ID: presentationID, Digest: d.ConsentDefinitionsDigest(definitions, bindings), Definitions: definitions, ScriptBindings: bindings, PreparedAt: s.now()}
+		out.ScriptBindings = bindings
 		out.PresentationID = presentationID
 		out.Definitions = definitions
 		if g.Status == "ACTIVE" {
 			out.PreviouslyGranted = g.Scopes
+			for _, binding := range bindings {
+				if !d.ContainsScriptBinding(priorBindings, binding) {
+					out.PreviouslyGranted = d.Difference(out.PreviouslyGranted, []string{binding.ScopeName})
+				}
+			}
 		}
 		if err := tx.SaveInteraction(i); err != nil {
 			return err
 		}
-		if i.Request.Prompt != "consent" && i.Request.Prompt != "login" && g.Status == "ACTIVE" && d.Subset(i.Request.Scopes, g.Scopes) {
+		if i.Request.Prompt != "consent" && i.Request.Prompt != "login" && g.Status == "ACTIVE" && d.Subset(i.Request.Scopes, g.Scopes) && scriptBindingsSubset(bindings, priorBindings) {
 			out.Redirect, err = s.confirm(ctx, tx, i, ss, i.Request.Scopes, true, true)
 			return err
 		}
@@ -219,12 +231,12 @@ func (s *Service) confirm(ctx context.Context, tx port.Tx, i d.Interaction, ss d
 	}
 	// Compare only R's actual definitions, not the global catalog revision. Do
 	// this even for denial so an old tab cannot submit a newer server-side view.
-	catalog, err := s.catalog(tx)
+	catalog, err := s.catalogFor(tx, i.Request.Scopes)
 	if err != nil {
 		return "", err
 	}
 	definitions, err := requestedDefinitions(catalog, i.Request.Scopes)
-	if err != nil || i.Presentation == nil || !i.Presentation.Valid(i.Request.Scopes) || d.RequestedDefinitionsDigest(definitions) != i.Presentation.Digest {
+	if err != nil || i.Presentation == nil || !i.Presentation.Valid(i.Request.Scopes) || d.ConsentDefinitionsDigest(definitions, d.ScriptBindingsForScopes(i.Runtime.ScriptBindings, i.Request.Scopes)) != i.Presentation.Digest {
 		return "", d.ErrConflict
 	}
 	if !approve {
@@ -257,15 +269,24 @@ func (s *Service) confirm(ctx context.Context, tx port.Tx, i d.Interaction, ss d
 	if g.Revision != i.GrantRevision {
 		return "", d.ErrConflict
 	}
+	bindings := d.ScriptBindingsForScopes(rt.ScriptBindings, selected)
+	priorBindings, err := grantedBindings(tx, g, bindings)
+	if err != nil {
+		return "", err
+	}
+	contentChanged := !scriptBindingsSubset(bindings, priorBindings)
 	priorGrantRevision := g.Revision
-	if reuse && (g.Status != "ACTIVE" || !d.Subset(selected, g.Scopes)) {
+	if reuse && (g.Status != "ACTIVE" || !d.Subset(selected, g.Scopes) || contentChanged) {
 		return "", d.ErrConflict
 	}
 	now := s.now()
 	if g.ID == "" {
 		g = d.Grant{ID: s.crypto.ID(), AuthID: ss.AuthID, ApplicationID: rt.Client.ApplicationID, Channel: rt.Client.Channel, RevocationEpoch: 1, CreatedAt: now}
 	}
-	if g.Status != "ACTIVE" || !d.Subset(selected, g.Scopes) {
+	if g.Status != "ACTIVE" || !d.Subset(selected, g.Scopes) || contentChanged {
+		if g.Revision == math.MaxInt64 {
+			return "", d.ErrUnavailable
+		}
 		g.Scopes = d.Union(g.Scopes, selected)
 		g.Revision++
 		g.Status = "ACTIVE"
@@ -276,9 +297,14 @@ func (s *Service) confirm(ctx context.Context, tx port.Tx, i d.Interaction, ss d
 	if err != nil {
 		return "", d.ErrUnavailable
 	}
-	code := d.Code{AccountRevision: ss.AccountRevision, Digest: s.crypto.Digest("code", raw), AuthID: ss.AuthID, ClientID: rt.Client.ID, GrantID: g.ID, RedirectURI: i.Request.RedirectURI, Nonce: i.Request.Nonce, Challenge: i.Request.Challenge, Scopes: d.Union(selected), Runtime: rt, GrantRevision: g.Revision, GrantEpoch: g.RevocationEpoch, AuthenticatedAt: ss.AuthenticatedAt, ExpiresAt: now.Add(90 * time.Second)}
+	code := d.Code{AccountRevision: ss.AccountRevision, Digest: s.crypto.Digest("code", raw), AuthID: ss.AuthID, ClientID: rt.Client.ID, GrantID: g.ID, RedirectURI: i.Request.RedirectURI, Nonce: i.Request.Nonce, Challenge: i.Request.Challenge, Scopes: d.Union(selected), ScriptBindings: bindings, Runtime: rt, GrantRevision: g.Revision, GrantEpoch: g.RevocationEpoch, AuthenticatedAt: ss.AuthenticatedAt, ExpiresAt: now.Add(90 * time.Second)}
 	if err := tx.SaveGrant(g); err != nil {
 		return "", err
+	}
+	if len(bindings) > 0 && !reuse {
+		if err := tx.SaveGrantedScriptBindings(g.ID, bindings, now); err != nil {
+			return "", err
+		}
 	}
 	if err := tx.SaveCode(code); err != nil {
 		return "", err
@@ -287,7 +313,7 @@ func (s *Service) confirm(ctx context.Context, tx port.Tx, i d.Interaction, ss d
 	if err := tx.SaveInteraction(i); err != nil {
 		return "", err
 	}
-	audit := d.Audit{ID: s.crypto.ID(), AuthID: g.AuthID, GrantID: g.ID, ClientID: rt.Client.ID, Action: "AUTHORIZE", Scopes: selected, Revision: g.Revision, Epoch: g.RevocationEpoch, At: now, ConsentSource: "EXPLICIT", Presentation: i.Presentation}
+	audit := d.Audit{ID: s.crypto.ID(), AuthID: g.AuthID, GrantID: g.ID, ClientID: rt.Client.ID, Action: "AUTHORIZE", Scopes: selected, ScriptBindings: bindings, Revision: g.Revision, Epoch: g.RevocationEpoch, At: now, ConsentSource: "EXPLICIT", Presentation: i.Presentation}
 	if reuse {
 		// This flow did not render a consent page: retain the source revision,
 		// but never claim current definitions were shown as historical consent.

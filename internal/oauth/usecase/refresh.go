@@ -63,7 +63,7 @@ func (s *Service) currentSnapshot(ctx context.Context, tx port.Tx, f d.Family) (
 	if !grantMatches(g, f.AuthID, f.ApplicationID, f.Channel, f.GrantEpoch) {
 		return rt, g, c, d.ErrGrant
 	}
-	c, err = s.catalog(tx)
+	c, err = s.catalogFor(tx, d.Union(rt.Required, rt.Optional))
 	return rt, g, c, err
 }
 func (s *Service) Refresh(ctx context.Context, proof d.ClientProof, raw string, requested []string) (d.TokenResponse, error) {
@@ -126,11 +126,19 @@ func (s *Service) Refresh(ctx context.Context, proof d.ClientProof, raw string, 
 			return d.ErrScope
 		}
 		effective := d.Intersect(q, g.Scopes, d.Union(rt.Required, rt.Optional), c.Enabled(s.cfg.RefreshEnabled))
+		effective, _, err = s.effectiveScriptScopes(tx, rt, g, effective, f.ScriptCeiling, c)
+		if err != nil {
+			return err
+		}
+		if missingRequiredScript(rt, effective) {
+			return d.ErrGrant
+		}
 		if !d.Contains(effective, "openid") || !d.Contains(effective, "offline_access") {
 			return d.ErrGrant
 		}
 		now := s.now()
 		f.ScopeCeiling = d.Union(q)
+		f.ScriptCeiling = d.ScriptBindingsForScopes(f.ScriptCeiling, q)
 		f.IdleExpiresAt = earliest(now.Add(s.cfg.IdleTTL), f.AbsoluteExpiresAt)
 		f.LastRefreshedAt = &now
 		r.Consumed = true

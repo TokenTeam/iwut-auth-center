@@ -168,6 +168,13 @@ func (r *ScopeManagementRepository) Change(ctx context.Context, command d.Comman
 		if err := scopeAdministratorError(r.auth.RequireAdministratorTx(tx, command.ActorAuthID)); err != nil {
 			return err
 		}
+		enabled, modeErr := scopeItemsEnabled(tx, r.auth.database)
+		if modeErr != nil {
+			return d.ErrUnavailable
+		}
+		if enabled {
+			return d.ErrBlocked
+		}
 		previous, err := readScopeOperation(tx, r.auth.database, command.OperationID)
 		if err == nil {
 			if previous.ActorAuthID != command.ActorAuthID || previous.RequestDigest != requestDigest {
@@ -213,6 +220,9 @@ func (r *ScopeManagementRepository) Change(ctx context.Context, command d.Comman
 			result.Outcome = "APPLIED"
 			result.ResultRevision++
 			result.ResultGeneratedAt = now
+			if err := mirrorLegacyScopeItems(tx, r.auth.database, after, contracts, now); err != nil {
+				return d.ErrUnavailable
+			}
 			next := od.Catalog{Revision: result.ResultRevision, GeneratedAt: now, Scopes: oauthScopes(after)}
 			changed, err := r.auth.database.Collection("auth_oauth_catalog").ReplaceOne(tx, bson.M{"_id": "current", "data.revision": before.Revision}, oauthDocument[od.Catalog]{ID: "current", Data: next})
 			if err != nil {

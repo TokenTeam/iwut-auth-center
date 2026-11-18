@@ -29,6 +29,12 @@ type Tx interface {
 	SaveApplicationUserStorage(int64, d.StorageNamespace) error
 	ClearApplicationUserStorage(string, string, time.Time) (bool, error)
 	Catalog() (d.Catalog, error)
+	CatalogForScopes([]string) (d.Catalog, error)
+	ScriptBindingsRegistered([]d.ScriptBinding) (bool, error)
+	GrantedScriptBindings(string, []d.ScriptBinding) ([]d.ScriptBinding, error)
+	ListGrantedScriptBindings(string, string, int) (d.ScriptBindingPage, error)
+	SaveGrantedScriptBindings(string, []d.ScriptBinding, time.Time) error
+	RevokeGrantedScriptBindings(string, []string, time.Time) error
 	Interaction(string) (d.Interaction, error)
 	SaveInteraction(d.Interaction) error
 	Grant(string) (d.Grant, error)
@@ -59,6 +65,7 @@ type Crypto interface {
 	VerifyPKCE(string, string) bool
 	SignID(map[string]any) (string, error)
 	SignDelegation(map[string]any) (string, error)
+	SignScriptExecution(map[string]any) (string, error)
 	AccessHash(string) string
 	JWKS() any
 }

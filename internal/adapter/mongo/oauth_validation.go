@@ -20,6 +20,9 @@ func validOAuthPresentationBSON(value bson.RawValue) bool {
 		return false
 	}
 	raw := value.Document()
+	if !validScriptBindingsBSON(raw.Lookup("scriptbindings")) {
+		return false
+	}
 	if !identityFields(raw, map[string]bson.Type{"id": bson.TypeString, "digest": bson.TypeString, "preparedat": bson.TypeDateTime, "definitions": bson.TypeArray}) {
 		return false
 	}
@@ -28,6 +31,15 @@ func validOAuthPresentationBSON(value bson.RawValue) bool {
 		return false
 	}
 	for _, definition := range definitions {
+		if definition.Type == bson.TypeEmbeddedDocument {
+			item := definition.Document()
+			for field, expected := range map[string]bson.Type{"sourceresourceid": bson.TypeString, "sourcerevision": bson.TypeInt64, "sourcetargetdigest": bson.TypeString, "requestable": bson.TypeBoolean} {
+				value := item.Lookup(field)
+				if value.Type != 0 && value.Type != expected {
+					return false
+				}
+			}
+		}
 		if definition.Type != bson.TypeEmbeddedDocument || !identityFields(definition.Document(), map[string]bson.Type{
 			"name": bson.TypeString, "label": bson.TypeString, "description": bson.TypeString,
 			"kind": bson.TypeString, "audience": bson.TypeString, "profilefield": bson.TypeString,
@@ -94,16 +106,16 @@ func validOAuthDocument[T any](doc oauthDocument[T]) bool {
 	case d.Grant:
 		return v.ID == doc.ID && v.AuthID != "" && v.ApplicationID != "" && v.AuthID == doc.AuthID && v.ApplicationID == doc.ApplicationID && v.Channel == doc.Channel && d.ValidChannel(v.Channel) && v.Revision > 0 && v.RevocationEpoch > 0 && !v.CreatedAt.IsZero() && !v.UpdatedAt.Before(v.CreatedAt) && d.ValidScopes(v.Scopes) && (v.Status == "ACTIVE" && d.Contains(v.Scopes, "openid") || v.Status == "REVOKED" && len(v.Scopes) == 0)
 	case d.Code:
-		return v.AccountRevision > 0 && doc.ID == v.Digest && oauthDigest(v.Digest) && v.ClientID != "" && v.AuthID != "" && v.GrantID != "" && v.Runtime.Client.ID == v.ClientID && v.Runtime.Client.ApplicationID != "" && v.GrantRevision > 0 && v.GrantEpoch > 0 && !v.AuthenticatedAt.IsZero() && v.ExpiresAt.After(v.AuthenticatedAt) && d.ValidScopes(v.Scopes) && d.Contains(v.Scopes, "openid") && (!v.Consumed || v.FamilyID != "")
+		return v.AccountRevision > 0 && doc.ID == v.Digest && oauthDigest(v.Digest) && v.ClientID != "" && v.AuthID != "" && v.GrantID != "" && v.Runtime.Client.ID == v.ClientID && v.Runtime.Client.ApplicationID != "" && v.GrantRevision > 0 && v.GrantEpoch > 0 && !v.AuthenticatedAt.IsZero() && v.ExpiresAt.After(v.AuthenticatedAt) && d.ValidScopes(v.Scopes) && d.Contains(v.Scopes, "openid") && d.ValidScriptBindings(v.ScriptBindings, v.Scopes) && (!v.Consumed || v.FamilyID != "")
 	case d.Interaction:
 		if v.Presentation != nil && (!oauthDigest(v.Presentation.ID) || !v.Presentation.Valid(v.Request.Scopes)) {
 			return false
 		}
 		return v.ID == doc.ID && oauthDigest(v.ID) && oauthDigest(v.CSRFHash) && v.Runtime.Client.ID == v.Request.ClientID && v.Request.Channel == v.Runtime.Client.Channel && v.Request.Major == v.Runtime.Major && !v.ExpiresAt.IsZero() && (v.Status == "PENDING" || v.Status == "APPROVED" || v.Status == "DENIED") && (v.AuthID == "" && v.SessionID == "" || v.AuthID != "" && v.SessionID != "" && v.AccountRevision > 0)
 	case d.Family:
-		return v.AccountRevision > 0 && v.ID == doc.ID && v.ClientID != "" && v.ApplicationID != "" && v.AuthID != "" && v.GrantID != "" && d.ValidMembership(v.Channel, v.TesterID) && v.Major > 0 && v.GrantEpoch > 0 && v.ClientEpoch > 0 && !v.CreatedAt.IsZero() && v.IdleExpiresAt.After(v.CreatedAt) && !v.IdleExpiresAt.After(v.AbsoluteExpiresAt) && v.AbsoluteExpiresAt.Sub(v.CreatedAt) <= 180*24*time.Hour && d.ValidScopes(v.ScopeCeiling) && d.Contains(v.ScopeCeiling, "openid")
+		return v.AccountRevision > 0 && v.ID == doc.ID && v.ClientID != "" && v.ApplicationID != "" && v.AuthID != "" && v.GrantID != "" && d.ValidMembership(v.Channel, v.TesterID) && v.Major > 0 && v.GrantEpoch > 0 && v.ClientEpoch > 0 && !v.CreatedAt.IsZero() && v.IdleExpiresAt.After(v.CreatedAt) && !v.IdleExpiresAt.After(v.AbsoluteExpiresAt) && v.AbsoluteExpiresAt.Sub(v.CreatedAt) <= 180*24*time.Hour && d.ValidScopes(v.ScopeCeiling) && d.Contains(v.ScopeCeiling, "openid") && d.ValidScriptBindings(v.ScriptCeiling, v.ScopeCeiling)
 	case d.Access:
-		return v.AccountRevision > 0 && v.ID != "" && v.AuthID != "" && v.GrantID != "" && v.GrantRevision > 0 && v.GrantEpoch > 0 && v.ClientEpoch > 0 && !v.IssuedAt.IsZero() && v.ExpiresAt.After(v.IssuedAt) && v.Runtime.Client.ID != "" && v.Digest == doc.ID && oauthDigest(v.Digest) && v.FamilyID != "" && !v.ExpiresAt.IsZero() && d.ValidScopes(v.Scopes) && d.Contains(v.Scopes, "openid") && len(v.Audiences) > 0
+		return v.AccountRevision > 0 && v.ID != "" && v.AuthID != "" && v.GrantID != "" && v.GrantRevision > 0 && v.GrantEpoch > 0 && v.ClientEpoch > 0 && !v.IssuedAt.IsZero() && v.ExpiresAt.After(v.IssuedAt) && v.Runtime.Client.ID != "" && v.Digest == doc.ID && oauthDigest(v.Digest) && v.FamilyID != "" && !v.ExpiresAt.IsZero() && d.ValidScopes(v.Scopes) && d.Contains(v.Scopes, "openid") && len(v.Audiences) > 0 && d.ValidScriptBindings(v.ScriptBindings, v.Scopes)
 	case d.Refresh:
 		return v.Digest == doc.ID && oauthDigest(v.Digest) && v.FamilyID != ""
 	case d.Sector:

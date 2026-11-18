@@ -20,6 +20,11 @@ func (s *Service) Delegate(ctx context.Context, raw string, q d.DelegationReques
 	if q.RouteID != route.ID || q.Protocol != route.Protocol || q.Method != route.Method || len(route.Scopes) == 0 || route.Audience == "" {
 		return out, d.ErrRequest
 	}
+	for _, scope := range route.Scopes {
+		if d.ScriptScopeName(scope) {
+			return out, d.ErrRequest
+		}
+	}
 	if q.Protocol == "HTTP" {
 		if !matchPath(route.Path, q.TargetPath) {
 			return out, d.ErrRequest
@@ -33,10 +38,17 @@ func (s *Service) Delegate(ctx context.Context, raw string, q d.DelegationReques
 		if err != nil {
 			return err
 		}
+		ordinary := make([]string, 0, len(scopes))
+		for _, scope := range scopes {
+			if !d.ScriptScopeName(scope) {
+				ordinary = append(ordinary, scope)
+			}
+		}
+		scopes = ordinary
 		if !d.Contains(a.Audiences, route.Audience) || !d.Contains(route.Channels, f.Channel) || !d.Subset(route.Scopes, scopes) {
 			return d.ErrInsufficient
 		}
-		catalog, err := s.catalog(tx)
+		catalog, err := s.catalogFor(tx, route.Scopes)
 		if err != nil {
 			return err
 		}

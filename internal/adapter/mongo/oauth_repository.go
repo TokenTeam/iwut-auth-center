@@ -97,6 +97,17 @@ func oauthGet[T any](tx *oauthTx, kind string, query bson.M) (T, error) {
 		if kind == "interactions" && data.Lookup("authid").Type == bson.TypeString && data.Lookup("authid").StringValue() != "" {
 			required["accountrevision"] = bson.TypeInt64
 		}
+		for _, field := range []string{"scriptbindings", "scriptceiling"} {
+			if !validScriptBindingsBSON(data.Lookup(field)) {
+				return doc.Data, d.ErrUnavailable
+			}
+		}
+		if kind == "codes" || kind == "access" || kind == "interactions" {
+			runtime := data.Lookup("runtime")
+			if runtime.Type != bson.TypeEmbeddedDocument || !validScriptBindingsBSON(runtime.Document().Lookup("scriptbindings")) {
+				return doc.Data, d.ErrUnavailable
+			}
+		}
 		if kind == "interactions" && !validOAuthPresentationBSON(data.Lookup("presentation")) {
 			return doc.Data, d.ErrUnavailable
 		}
@@ -211,6 +222,13 @@ func (tx *oauthTx) Profile(id string) (d.Profile, error) {
 	return out, nil
 }
 func (tx *oauthTx) Catalog() (d.Catalog, error) {
+	enabled, modeErr := scopeItemsEnabled(tx.ctx, tx.r.db)
+	if modeErr != nil {
+		return d.Catalog{}, d.ErrUnavailable
+	}
+	if enabled {
+		return readStaticDiscoveryScopes(tx.ctx, tx.r.db)
+	}
 	catalog, err := readManagedCatalog(tx.ctx, tx.r.db)
 	if err != nil {
 		return d.Catalog{}, d.ErrUnavailable
@@ -299,7 +317,10 @@ func EnsureOAuthSchema(ctx context.Context, db *m.Database) error {
 			return err
 		}
 	}
-	return EnsureScopeManagementSchema(ctx, db)
+	if err := EnsureScopeManagementSchema(ctx, db); err != nil {
+		return err
+	}
+	return EnsureScopeItemSchema(ctx, db)
 }
 func (tx *oauthTx) Interaction(id string) (d.Interaction, error) {
 	return oauthGet[d.Interaction](tx, "interactions", bson.M{"_id": id})

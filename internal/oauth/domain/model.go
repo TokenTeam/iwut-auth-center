@@ -36,6 +36,10 @@ type Scope struct {
 	ProfileField                             string `json:",omitempty"`
 	ProfileValueType                         string `json:"-"`
 	Enabled                                  bool
+	SourceResourceID                         string `bson:",omitempty"`
+	SourceRevision                           int64  `bson:",omitempty"`
+	SourceTargetDigest                       string `bson:",omitempty"`
+	Requestable                              bool   `bson:",omitempty"`
 }
 type Catalog struct {
 	Revision    int64
@@ -91,6 +95,7 @@ type Runtime struct {
 	AdminID, VersionID, ProfileID, DisplayName, TesterID string
 	PublicationRevision                                  int64
 	Redirects, Required, Optional                        []string
+	ScriptBindings                                       []ScriptBinding
 	ObservedAt, ValidUntil                               time.Time
 }
 
@@ -98,7 +103,7 @@ func (r Runtime) Fresh(now time.Time) bool {
 	return !r.ObservedAt.After(now) && r.ValidUntil.After(now) && r.ValidUntil.Sub(r.ObservedAt) > 0 && r.ValidUntil.Sub(r.ObservedAt) <= 5*time.Second
 }
 func (r Runtime) SameTuple(o Runtime) bool {
-	return r.Client == o.Client && r.Major == o.Major && r.AdminID == o.AdminID && r.VersionID == o.VersionID && r.ProfileID == o.ProfileID && r.PublicationRevision == o.PublicationRevision && r.TesterID == o.TesterID
+	return r.Client == o.Client && r.Major == o.Major && r.AdminID == o.AdminID && r.VersionID == o.VersionID && r.ProfileID == o.ProfileID && r.PublicationRevision == o.PublicationRevision && r.TesterID == o.TesterID && ScriptBindingsDigest(r.ScriptBindings) == ScriptBindingsDigest(o.ScriptBindings)
 }
 
 type RedirectEntry struct {
@@ -169,6 +174,7 @@ type Code struct {
 	AccountRevision                                                            int64
 	Digest, AuthID, ClientID, GrantID, RedirectURI, Nonce, Challenge, FamilyID string
 	Scopes                                                                     []string
+	ScriptBindings                                                             []ScriptBinding
 	Runtime                                                                    Runtime
 	GrantRevision, GrantEpoch                                                  int64
 	AuthenticatedAt, ExpiresAt                                                 time.Time
@@ -180,6 +186,7 @@ type Family struct {
 	Major                                                           int32
 	GrantEpoch, ClientEpoch                                         int64
 	ScopeCeiling                                                    []string
+	ScriptCeiling                                                   []ScriptBinding
 	CreatedAt, IdleExpiresAt, AbsoluteExpiresAt                     time.Time
 	LastRefreshedAt                                                 *time.Time
 	Revoked                                                         bool
@@ -192,6 +199,7 @@ type Access struct {
 	IssuedAt                               time.Time
 	Digest, FamilyID                       string
 	Scopes, Audiences                      []string
+	ScriptBindings                         []ScriptBinding
 	ExpiresAt                              time.Time
 	Revoked                                bool
 }
@@ -204,6 +212,7 @@ type Subject struct{ ID, AuthID, SectorID string }
 type Audit struct {
 	ID, AuthID, GrantID, ClientID, Action string
 	Scopes                                []string
+	ScriptBindings                        []ScriptBinding
 	Revision, Epoch                       int64
 	At                                    time.Time
 	ConsentSource                         string
@@ -215,6 +224,7 @@ type AuthorizationView struct {
 	PresentationID                                             string
 	Requested, Required, PreviouslyGranted                     []string
 	Definitions                                                []Scope
+	ScriptBindings                                             []ScriptBinding
 	Redirect                                                   string
 	LoginRequired                                              bool
 }
@@ -270,6 +280,7 @@ type Route struct {
 	Scopes, Channels                     []string
 }
 type DelegationRequest struct{ RouteID, PolicyDigest, Protocol, Method, TargetPath string }
+type ScriptExecutionRequest struct{ ScopeName, ResourceID, VersionID, ApplicationVersionID string }
 type Delegation struct {
 	Token     string
 	ExpiresAt time.Time

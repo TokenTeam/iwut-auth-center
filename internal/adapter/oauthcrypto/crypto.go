@@ -115,6 +115,9 @@ func (c *Crypto) SignID(v map[string]any) (string, error) { return Sign(c.OIDC, 
 func (c *Crypto) SignDelegation(v map[string]any) (string, error) {
 	return Sign(c.Delegation, "iwut-delegation+jwt", v)
 }
+func (c *Crypto) SignScriptExecution(v map[string]any) (string, error) {
+	return Sign(c.Delegation, "iwut-script-execution+jwt", v)
+}
 func (*Crypto) AccessHash(raw string) string {
 	h := sha256.Sum256([]byte(raw))
 	return base64.RawURLEncoding.EncodeToString(h[:16])

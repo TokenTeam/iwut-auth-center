@@ -5,6 +5,7 @@ import (
 	"errors"
 	d "iwut-auth-center/internal/oauth/domain"
 	"iwut-auth-center/internal/oauth/port"
+	"math"
 )
 
 func (s *Service) ListGrants(ctx context.Context, session, cursor string, limit int) ([]d.Grant, error) {
@@ -69,6 +70,21 @@ func (s *Service) RevokeGrant(ctx context.Context, session, id string, revision 
 		}
 		if len(remaining) == len(g.Scopes) && g.Status == "ACTIVE" || g.Status == "REVOKED" && len(remaining) == 0 {
 			return nil
+		}
+		if g.Revision == math.MaxInt64 || g.RevocationEpoch == math.MaxInt64 {
+			return d.ErrUnavailable
+		}
+		removed := d.Difference(g.Scopes, remaining)
+		scriptNames := []string{}
+		for _, name := range removed {
+			if d.ScriptScopeName(name) {
+				scriptNames = append(scriptNames, name)
+			}
+		}
+		if len(scriptNames) > 0 {
+			if err := tx.RevokeGrantedScriptBindings(g.ID, scriptNames, s.now()); err != nil {
+				return err
+			}
 		}
 		g.Scopes = remaining
 		g.Status = "ACTIVE"

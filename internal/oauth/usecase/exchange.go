@@ -99,6 +99,16 @@ func (s *Service) Exchange(ctx context.Context, proof d.ClientProof, raw, redire
 		if _, err = s.checkScopes(tx, rt, code.Scopes); err != nil {
 			return err
 		}
+		if !d.ValidScriptBindings(code.ScriptBindings, code.Scopes) || d.ScriptBindingsDigest(code.ScriptBindings) != d.ScriptBindingsDigest(d.ScriptBindingsForScopes(rt.ScriptBindings, code.Scopes)) {
+			return d.ErrGrant
+		}
+		granted, err := grantedBindings(tx, g, code.ScriptBindings)
+		if err != nil {
+			return err
+		}
+		if !scriptBindingsSubset(code.ScriptBindings, granted) {
+			return d.ErrGrant
+		}
 		sector, err := tx.Sector(client.ApplicationID)
 		if err != nil {
 			return d.ErrUnavailable
@@ -117,7 +127,7 @@ func (s *Service) Exchange(ctx context.Context, proof d.ClientProof, raw, redire
 		if offline && !s.cfg.RefreshEnabled {
 			return d.ErrGrant
 		}
-		f := d.Family{AccountRevision: code.AccountRevision, ID: s.crypto.ID(), AuthID: code.AuthID, ClientID: client.ID, ApplicationID: client.ApplicationID, GrantID: g.ID, Channel: client.Channel, TesterID: rt.TesterID, Major: rt.Major, GrantEpoch: g.RevocationEpoch, ClientEpoch: client.AuthorizationEpoch, ScopeCeiling: code.Scopes, CreatedAt: now, IdleExpiresAt: now.Add(s.cfg.AccessTTL), AbsoluteExpiresAt: now.Add(s.cfg.AccessTTL)}
+		f := d.Family{AccountRevision: code.AccountRevision, ID: s.crypto.ID(), AuthID: code.AuthID, ClientID: client.ID, ApplicationID: client.ApplicationID, GrantID: g.ID, Channel: client.Channel, TesterID: rt.TesterID, Major: rt.Major, GrantEpoch: g.RevocationEpoch, ClientEpoch: client.AuthorizationEpoch, ScopeCeiling: code.Scopes, ScriptCeiling: code.ScriptBindings, CreatedAt: now, IdleExpiresAt: now.Add(s.cfg.AccessTTL), AbsoluteExpiresAt: now.Add(s.cfg.AccessTTL)}
 		if offline {
 			f.IdleExpiresAt = now.Add(s.cfg.IdleTTL)
 			f.AbsoluteExpiresAt = now.Add(s.cfg.AbsoluteTTL)
@@ -160,9 +170,16 @@ func (s *Service) issue(tx port.Tx, f d.Family, g d.Grant, rt d.Runtime, scopes 
 	if err != nil {
 		return out, d.ErrUnavailable
 	}
-	catalog, err := s.catalog(tx)
+	catalog, err := s.catalogFor(tx, scopes)
 	if err != nil {
 		return out, err
+	}
+	effective, bindings, err := s.effectiveScriptScopes(tx, rt, g, scopes, f.ScriptCeiling, catalog)
+	if err != nil {
+		return out, err
+	}
+	if !d.Subset(scopes, effective) {
+		return out, d.ErrGrant
 	}
 	aud := []string{}
 	for _, scope := range catalog.Scopes {
@@ -180,7 +197,7 @@ func (s *Service) issue(tx port.Tx, f d.Family, g d.Grant, rt d.Runtime, scopes 
 	if !expiry.After(now) {
 		return out, d.ErrGrant
 	}
-	if err = tx.SaveAccess(d.Access{AccountRevision: f.AccountRevision, ID: s.crypto.ID(), AuthID: f.AuthID, GrantID: g.ID, GrantRevision: g.Revision, GrantEpoch: f.GrantEpoch, ClientEpoch: f.ClientEpoch, Runtime: rt, IssuedAt: now, Digest: s.crypto.Digest("access", raw), FamilyID: f.ID, Scopes: d.Union(scopes), Audiences: d.Union(aud), ExpiresAt: expiry}); err != nil {
+	if err = tx.SaveAccess(d.Access{AccountRevision: f.AccountRevision, ID: s.crypto.ID(), AuthID: f.AuthID, GrantID: g.ID, GrantRevision: g.Revision, GrantEpoch: f.GrantEpoch, ClientEpoch: f.ClientEpoch, Runtime: rt, IssuedAt: now, Digest: s.crypto.Digest("access", raw), FamilyID: f.ID, Scopes: d.Union(scopes), ScriptBindings: bindings, Audiences: d.Union(aud), ExpiresAt: expiry}); err != nil {
 		return out, err
 	}
 	out = d.TokenResponse{AccessToken: raw, ExpiresIn: int64(expiry.Sub(now) / time.Second), Scopes: d.Union(scopes)}

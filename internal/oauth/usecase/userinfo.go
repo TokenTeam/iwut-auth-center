@@ -51,6 +51,10 @@ func (s *Service) access(ctx context.Context, tx port.Tx, raw string) (d.Access,
 		return a, f, rt, g, nil, observedAt, d.ErrUnavailable
 	}
 	effective := d.Intersect(a.Scopes, g.Scopes, d.Union(rt.Required, rt.Optional), c.Enabled(s.cfg.RefreshEnabled))
+	effective, _, err = s.effectiveScriptScopes(tx, rt, g, effective, a.ScriptBindings, c)
+	if err != nil {
+		return a, f, rt, g, nil, observedAt, err
+	}
 	return a, f, rt, g, effective, observedAt, nil
 }
 func (s *Service) UserInfo(ctx context.Context, raw string) (d.UserInfo, error) {
@@ -95,7 +99,7 @@ func (s *Service) UserInfo(ctx context.Context, raw string) (d.UserInfo, error) 
 				out.EmailVerified = true
 			}
 		}
-		catalog, err := s.catalog(tx)
+		catalog, err := s.catalogFor(tx, scopes)
 		if err != nil {
 			return err
 		}

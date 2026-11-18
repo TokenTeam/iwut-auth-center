@@ -59,6 +59,9 @@ func (r *OAuthRepository) SeedCatalogValidated(ctx context.Context, scopes []d.S
 				}
 				digest, _ := management.Digest(defs)
 				baseline := d.Catalog{Revision: 1, GeneratedAt: now, Scopes: oauthScopes(defs)}
+				if err := seedScopeItems(tx, r.db, defs, now); err != nil {
+					return d.ErrUnavailable
+				}
 				if _, err := r.db.Collection("auth_oauth_catalog").InsertOne(tx, oauthDocument[d.Catalog]{ID: "current", Data: baseline}); err != nil {
 					return d.ErrUnavailable
 				}
@@ -81,6 +84,20 @@ func (r *OAuthRepository) SeedCatalogValidated(ctx context.Context, scopes []d.S
 			}
 			if markerErr != nil || catalogErr != nil || flag.Type != bson.TypeBoolean || !flag.Boolean() {
 				return d.ErrUnavailable
+			}
+			itemMode, itemErr := scopeItemsEnabled(tx, r.db)
+			if itemErr != nil {
+				return d.ErrUnavailable
+			}
+			if itemMode {
+				live, readErr := readStaticScopeItemProviders(tx, r.db, scopes)
+				if readErr != nil {
+					return readErr
+				}
+				if validate != nil && validate(live.Scopes) != nil {
+					return d.ErrScope
+				}
+				return nil
 			}
 			live, err := readManagedCatalog(tx, r.db)
 			if err != nil {
@@ -129,7 +146,11 @@ func (c *OAuthCatalog) GetSnapshot(ctx context.Context) (sd.Snapshot, error) {
 	}
 	scopes := []sd.ScopeDefinition{}
 	for _, s := range doc.Scopes {
-		v, err := sd.NewScopeDefinition(s.Name, s.Enabled)
+		requestable := s.Enabled
+		if s.SourceResourceID != "" {
+			requestable = s.Requestable
+		}
+		v, err := sd.NewScopeDefinition(s.Name, requestable)
 		if err != nil {
 			return sd.Snapshot{}, sp.ErrScopeCatalogUnavailable
 		}

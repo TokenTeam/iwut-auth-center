@@ -12,6 +12,8 @@ type Config struct {
 	SigningHealthy                         func() bool
 	Issuer, SectorSuffix                   string
 	RefreshEnabled                         bool
+	ScriptEnabled                          bool
+	ScriptExecutionEnabled                 bool
 	AccessTTL, IDTTL, IdleTTL, AbsoluteTTL time.Duration
 }
 type Service struct {
@@ -88,13 +90,42 @@ func (s *Service) catalog(tx port.Tx) (d.Catalog, error) {
 	}
 	return c, nil
 }
+
+func (s *Service) catalogFor(tx port.Tx, names []string) (d.Catalog, error) {
+	if !d.ValidScopes(names) || len(names) == 0 {
+		return d.Catalog{}, d.ErrScope
+	}
+	c, err := tx.CatalogForScopes(names)
+	if err != nil {
+		return d.Catalog{}, d.ErrUnavailable
+	}
+	seen := make(map[string]bool, len(c.Scopes))
+	for _, scope := range c.Scopes {
+		if !scope.ValidMetadata() || !d.Contains(names, scope.Name) || seen[scope.Name] {
+			return d.Catalog{}, d.ErrUnavailable
+		}
+		seen[scope.Name] = true
+	}
+	return c, nil
+}
+
 func (s *Service) checkScopes(tx port.Tx, rt d.Runtime, scopes []string) (d.Catalog, error) {
-	c, err := s.catalog(tx)
+	if !s.cfg.ScriptEnabled {
+		for _, name := range scopes {
+			if d.ScriptScopeName(name) {
+				return d.Catalog{}, d.ErrScope
+			}
+		}
+	}
+	c, err := s.catalogFor(tx, scopes)
 	if err != nil {
 		return c, err
 	}
 	if !d.ValidScopes(scopes) || !d.Contains(scopes, "openid") || !d.Subset(rt.Required, scopes) || !d.Subset(scopes, d.Intersect(d.Union(rt.Required, rt.Optional), c.Enabled(s.cfg.RefreshEnabled))) {
 		return c, d.ErrScope
+	}
+	if _, err := checkedScriptBindings(tx, rt, scopes, c); err != nil {
+		return c, err
 	}
 	return c, nil
 }
