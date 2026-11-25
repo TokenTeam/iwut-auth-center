@@ -1,0 +1,26 @@
+{
+  "note": "Public test key only; never use in production",
+  "keyBase64": "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
+  "normalizedQuery": {
+    "kind": "developerHandle",
+    "value": "abc",
+    "mode": "PREFIX",
+    "pageSize": 20
+  },
+  "queryHash": "12bc7689a9615d99404588c0e6d5c9a25c8b42440d976d4934c1120812ea1dbd",
+  "cursor": {
+    "v": 1,
+    "purpose": "MANAGED_USER_LOOKUP",
+    "actor": "admin",
+    "accountRevision": 1,
+    "permissionRevision": 4,
+    "queryHash": "12bc7689a9615d99404588c0e6d5c9a25c8b42440d976d4934c1120812ea1dbd",
+    "lastKey": "abc_dev",
+    "lastAuthId": "user",
+    "issuedAt": 1800000000,
+    "expiresAt": 1800000600
+  },
+  "token": "1.AAECAwQFBgcICQoLEf-CDD7hqlcz7iH6C7ZtesLM9yXSJ9vA6yO89rV4y2Tid3izxgc1MpWwBRXMbUXtTprp5-APFAjTTT7k_LwU7YbsaM0dWKL_SpXL8wtiZHNYuI9BtjXNhErobwvxVWBFh54JVwtnbfaO4NPqAjtHzvvhJ_dVNOZMNJh4Vdf25JmJi7nadZ5Po_FFVfEiO0lLxiDAjY1GLrGOUajP-vD79TussWWODiltUMKmJaNX3RjwdzeB5drT8J-PnM91Q7E3V9hJ20AwzN4I0Rj_rDYQJe5XE91KIqGNykrwwm-qviU6jSDwy4hnFwq0mhKNGFrSE6kgJXie77IU2kw4G-WB-yPQYJfLphA44NACmQk0QDG_x-9CRC7WGwt4G0Ly",
+  "wireNote": "Codec v1 AES-256-GCM; AAD MANAGED_USER_LOOKUP:1; token 1.<raw-base64url(nonce || ciphertext || tag)>; JSON payload encodes actor, lastKey, lastAuthId as raw-base64url UTF-8. Production uses fresh random nonces.",
+  "nonceBase64": "AAECAwQFBgcICQoL"
+}

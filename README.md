@@ -1196,6 +1196,24 @@ The endpoint rejects query fields, duplicate/unknown fields, pagination and
 bodies over 16 KiB. All responses are private, no-store. Reads use the shared Auth
 transaction for final administrator verification and bounded per-actor admission.
 
+
+`AUTH_MANAGED_USER_LOOKUP_ENDPOINTS_ENABLED=true` additionally registers
+`ManagedUserLookupService/LookupUsers` and `POST /v1/managed-users:lookup` in the
+same API package. It defaults off and requires the existing managed search
+configuration plus `AUTH_MANAGED_USER_LOOKUP_CURSOR_KEY`, a base64-encoded,
+independent random 32-byte key. Rotation invalidates old page tokens.
+Both protocols use the same independent new-method limiter; candidate requests
+never consume the legacy search budget. Existing binary identity/handle indexes
+are validated at startup; no separate directory or handle projection is created.
+
+The accepted matching rules, nullable fields, online administrator check,
+keyset pagination, bounded scan, quotas and errors are authoritative in
+[UC039](https://github.com/TokenTeam/iwut-docs/blob/main/auth-center/use-cases/UC-AUTH-039-search-users-for-administration.md#proposed-managed-user-lookup).
+HTTP emits absent handle/status wrappers as explicit null. The public cursor
+codec test vector is `internal/adapter/manageduserlookup/testdata/cursor-v1.json`;
+its key is test-only. Gateway Admin-only exposure and Console delivery remain
+separate gates; keep the new endpoint disabled until those checks complete.
+
 UC027 now manages the independent `app.application.search` permission alongside
 suspend/restore. The same three-item allowlist is used for target and own reads;
 only App-audience identities project the current explicit grants. Existing JWS

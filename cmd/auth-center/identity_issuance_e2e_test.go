@@ -74,6 +74,8 @@ func TestE2E_IdentityIssuance_ProductionWire(t *testing.T) {
 	enableEmailRegistrationFixture(t, env, capture)
 	env[config.ScriptPermissionEnabledEnv] = "true"
 	env[config.ManagedUserSearchEnabledEnv] = "true"
+	env[config.ManagedUserLookupEnabledEnv] = "true"
+	env[config.ManagedUserLookupCursorKeyEnv] = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{11}, 32))
 	configuration, err := config.Load(func(k string) (string, bool) { v, ok := env[k]; return v, ok })
 	if err != nil {
 		t.Fatal(err)

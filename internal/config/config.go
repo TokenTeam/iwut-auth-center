@@ -46,6 +46,7 @@ type Config struct {
 	ScriptScopeSourceEnabled        bool
 	ScriptExecutionEnabled          bool
 	ManagedUserSearchEnabled        bool
+	ManagedUserLookup               *ManagedUserLookup
 	PasswordManagement              bool
 	PasswordLogin                   bool
 	CredentialManagement            *CredentialManagement
@@ -257,6 +258,10 @@ func Load(lookup LookupEnv) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	managedUserLookup, err := loadManagedUserLookup(lookup, managedUserSearchEnabled)
+	if err != nil {
+		return Config{}, err
+	}
 	applicationClosure, err := loadApplicationClosure(lookup, callers)
 	if err != nil {
 		return Config{}, err
@@ -331,6 +336,7 @@ func Load(lookup LookupEnv) (Config, error) {
 		ApplicationOperationsPermission: applicationOperationsPermission,
 		ScriptPermission:                scriptPermission,
 		ManagedUserSearchEnabled:        managedUserSearchEnabled,
+		ManagedUserLookup:               managedUserLookup,
 		ApplicationClosure:              applicationClosure,
 		ApplicationCloseReauth:          applicationCloseReauth,
 		SessionManagement:               sessionManagement,

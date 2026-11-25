@@ -27,6 +27,7 @@ import (
 
 func runManagedUserSearchAndApplicationSearchFlow(t *testing.T, env map[string]string, conn *grpc.ClientConn, appURL string, subject *authpb.UserRegistrationResult, adminctx context.Context, adminToken string, issue func(*authpb.UserRegistrationResult, string) string) {
 	t.Helper()
+	runManagedUserLookupFlow(t, env, conn, subject, adminctx, adminToken, issue)
 	client := pb.NewManagedUserSearchServiceClient(conn)
 	query := &pb.SearchUsersRequest{Selector: &pb.SearchUsersRequest_AuthId{AuthId: subject.AuthId}}
 	ordinary := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("x-iwut-identity", issue(subject, "iwut-auth-center")))

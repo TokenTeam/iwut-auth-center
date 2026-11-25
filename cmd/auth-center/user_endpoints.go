@@ -8,6 +8,7 @@ import (
 	"iwut-auth-center/internal/adapter/emailaccountprotocol"
 	"iwut-auth-center/internal/adapter/emailloginprotocol"
 	"iwut-auth-center/internal/adapter/identitysigner"
+	lookupadapter "iwut-auth-center/internal/adapter/manageduserlookup"
 	"iwut-auth-center/internal/adapter/sessionmanagementrate"
 	"iwut-auth-center/internal/adapter/smtpmail"
 	adminusecase "iwut-auth-center/internal/administrator/usecase"
@@ -18,6 +19,7 @@ import (
 	emaildomain "iwut-auth-center/internal/emailbinding/domain"
 	emailloginusecase "iwut-auth-center/internal/emaillogin/usecase"
 	identityusecase "iwut-auth-center/internal/identity/usecase"
+	manageduserlookupusecase "iwut-auth-center/internal/manageduserlookup/usecase"
 	managedusersearchusecase "iwut-auth-center/internal/managedusersearch/usecase"
 	reviewerusecase "iwut-auth-center/internal/reviewer/usecase"
 	scriptpermissionusecase "iwut-auth-center/internal/scriptpermission/usecase"
@@ -252,6 +254,24 @@ func provideUserEndpoints(configuration config.Config, database *drivermongo.Dat
 		}
 		managedUserSearch = transport.NewManagedUserSearchService(managedusersearchusecase.New(mongoadapter.NewManagedUserSearchRepository(repository), limiter))
 	}
+	var managedUserLookup *transport.ManagedUserLookupService
+	if lc := configuration.ManagedUserLookup; lc != nil {
+		if err := mongoadapter.EnsurePrincipalSchema(ctx, database); err != nil {
+			return nil, err
+		}
+		if err := mongoadapter.EnsureDeveloperApplicationSchema(ctx, database); err != nil {
+			return nil, err
+		}
+		if err := mongoadapter.EnsureManagedUserLookupSchema(ctx, database); err != nil {
+			return nil, err
+		}
+		codec, err := lookupadapter.NewCursorCodec(lc.CursorKey)
+		if err != nil {
+			return nil, err
+		}
+		repo := mongoadapter.NewManagedUserLookupRepository(repository, codec, lookupadapter.NewLimiter())
+		managedUserLookup = transport.NewManagedUserLookupService(manageduserlookupusecase.New(repo))
+	}
 	var scriptPermission *transport.ScriptPermissionService
 	if sc := configuration.ScriptPermission; sc != nil {
 		repo := mongoadapter.NewScriptPermissionRepository(repository, sc.RecoveryReady && emailLoginService != nil)
@@ -321,6 +341,7 @@ func provideUserEndpoints(configuration config.Config, database *drivermongo.Dat
 		ApplicationOperations:         applicationOperations,
 		ScriptPermission:              scriptPermission,
 		ManagedUserSearch:             managedUserSearch,
+		ManagedUserLookup:             managedUserLookup,
 		CredentialManagement:          credentialRuntime.Service,
 		PasswordManagement:            passwordManagement.Service,
 		PasswordLogin:                 passwordManagement.Login,

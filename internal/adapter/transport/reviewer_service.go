@@ -38,6 +38,9 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 			if ownApplicationOperationsPermissionMethod(tr.Operation()) || scriptMethod {
 				tr.ReplyHeader().Set("Cache-Control", "private, no-store")
 			}
+			if managedUserLookupMethod(tr.Operation()) {
+				return managedUserLookupIdentity(v)(next)(ctx, req)
+			}
 			if managedUserSearchMethod(tr.Operation()) {
 				return managedUserSearchIdentity(v)(next)(ctx, req)
 			}
