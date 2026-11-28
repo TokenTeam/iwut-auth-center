@@ -73,11 +73,12 @@ func TestApplicationOperationsMongoIndependentCASAndDisabledRevoke(t *testing.T)
 	if err != nil || state.AccountStatus != "DISABLED" || state.Permissions[0].Effective || state.Permissions[1].Effective || state.Permissions[2].Effective {
 		t.Fatal(state, err)
 	}
-	if _, err = repository.Manage(ctx, domain.Command{ActorAuthID: "admin", SubjectAuthID: subject, Permission: ungranted, Action: "GRANT", ExpectedRevision: 2, Reason: "must remain blocked"}); !errors.Is(err, domain.ErrGrantBlocked) {
-		t.Fatal(err)
+	state, err = repository.Manage(ctx, domain.Command{ActorAuthID: "admin", SubjectAuthID: subject, Permission: ungranted, Action: "GRANT", ExpectedRevision: 2, Reason: "prepare disabled target"})
+	if err != nil || state.Revision != 3 || !state.Has(ungranted) || len(state.GrantBlockers) != 0 {
+		t.Fatal(state, err)
 	}
-	state, err = repository.Manage(ctx, domain.Command{ActorAuthID: "admin", SubjectAuthID: subject, Permission: granted, Action: "REVOKE", ExpectedRevision: 2, Reason: "offboarding while disabled"})
-	if err != nil || state.Revision != 3 || state.Has(granted) {
+	state, err = repository.Manage(ctx, domain.Command{ActorAuthID: "admin", SubjectAuthID: subject, Permission: granted, Action: "REVOKE", ExpectedRevision: 3, Reason: "offboarding while disabled"})
+	if err != nil || state.Revision != 4 || state.Has(granted) || !state.Has(ungranted) {
 		t.Fatal(state, err)
 	}
 }

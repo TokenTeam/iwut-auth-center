@@ -12,6 +12,7 @@ import (
 	account "iwut-auth-center/internal/account/domain"
 	admin "iwut-auth-center/internal/administrator/domain"
 	applicationoperations "iwut-auth-center/internal/applicationoperations/domain"
+	applicationpermission "iwut-auth-center/internal/applicationpermission/domain"
 	developer "iwut-auth-center/internal/developer/domain"
 	"iwut-auth-center/internal/reviewer/domain"
 	"iwut-auth-center/internal/reviewer/usecase"
@@ -35,7 +36,8 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 				return nil, reviewerError(domain.ErrForbidden)
 			}
 			scriptMethod := scriptPermissionMethod(tr.Operation())
-			if ownApplicationOperationsPermissionMethod(tr.Operation()) || scriptMethod || isPlatformAdministratorRosterOperation(tr.Operation()) {
+			applicationPermission := applicationPermissionMethod(tr.Operation())
+			if ownApplicationOperationsPermissionMethod(tr.Operation()) || scriptMethod || isPlatformAdministratorRosterOperation(tr.Operation()) || applicationPermission {
 				tr.ReplyHeader().Set("Cache-Control", "private, no-store")
 			}
 			if managedUserDirectoryMethod(tr.Operation()) {
@@ -53,7 +55,7 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 			if accountManagementMethod(tr.Operation()) {
 				return accountManagementIdentity(v)(next)(ctx, req)
 			}
-			if !isReviewerOperation(tr.Operation()) && !isPlatformAdministratorOperation(tr.Operation()) && !academicYearPolicyMethod(tr.Operation()) && !scopeManagementMethod(tr.Operation()) && !isDeveloperManagementOperation(tr.Operation()) && !applicationOperationsPermissionMethod(tr.Operation()) && !scriptMethod {
+			if !isReviewerOperation(tr.Operation()) && !isPlatformAdministratorOperation(tr.Operation()) && !academicYearPolicyMethod(tr.Operation()) && !scopeManagementMethod(tr.Operation()) && !isDeveloperManagementOperation(tr.Operation()) && !applicationOperationsPermissionMethod(tr.Operation()) && !scriptMethod && !applicationPermission {
 				return UserProfileIdentityMiddleware(v)(next)(ctx, req)
 			}
 			values := tr.RequestHeader().Values(UserIdentityHeader)
@@ -69,7 +71,7 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 				return nil, transportStatus(codes.Unauthenticated, "INVALID_USER_IDENTITY", "invalid user identity")
 			}
 			required := domain.Manager
-			if isPlatformAdministratorOperation(tr.Operation()) || academicYearPolicyMethod(tr.Operation()) || scopeManagementMethod(tr.Operation()) || applicationOperationsPermissionMethod(tr.Operation()) || scriptMethod {
+			if isPlatformAdministratorOperation(tr.Operation()) || academicYearPolicyMethod(tr.Operation()) || scopeManagementMethod(tr.Operation()) || applicationOperationsPermissionMethod(tr.Operation()) || scriptMethod || applicationPermission {
 				required = admin.Manager
 			}
 			if isDeveloperManagementOperation(tr.Operation()) {
@@ -78,6 +80,9 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 			// Only the exact own-read operations are ordinary USER access. Never
 			// relax the target Get/Manage methods or the service as a whole.
 			if !ownApplicationOperationsPermissionMethod(tr.Operation()) && !ownScriptPermissionMethod(tr.Operation()) && !slices.Contains(identity.Permissions, required) {
+				if applicationPermission {
+					return nil, applicationPermissionStatus(applicationpermission.ErrForbidden)
+				}
 				if scriptMethod {
 					return nil, scriptPermissionStatus(scriptpermission.ErrForbidden)
 				}
@@ -103,6 +108,9 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 				limit = scopeManagementMessageLimit
 			}
 			if msg, ok := req.(proto.Message); !ok || proto.Size(msg) > limit {
+				if applicationPermission {
+					return nil, transportStatus(codes.ResourceExhausted, applicationPermissionTooLarge, "request is too large")
+				}
 				if scopeManagementMethod(tr.Operation()) {
 					return nil, transportStatus(codes.ResourceExhausted, "SCOPE_MANAGEMENT_REQUEST_TOO_LARGE", "request is too large")
 				}

@@ -1269,3 +1269,19 @@ generation and returns unavailable until migration is ready. The roster remains
 available independently. When necessary, run
 `auth-center migrate-managed-user-directory apply` with the target Mongo config.
 New and legacy methods keep separate deployment flags and read budgets.
+
+## Application permission management (UC-AUTH-040)
+
+`AUTH_APPLICATION_PERMISSION_MANAGEMENT_ENDPOINTS_ENABLED=true` enables
+`ApplicationPermissionManagementService` on native gRPC and the Auth HTTP routes
+`POST /v1/application-permissions:get` and `POST /v1/application-permissions:manage`.
+It defaults off and requires existing user endpoints and identity issuance.
+Application operations grants require the current verified login email,
+`AUTH_EMAIL_RECOVERY_READY=true` and the configured email login service.
+
+Current full administrators can grant or revoke an individual application
+permission for active and disabled users. A disabled user's grants are ineffective
+until the account is restored and the user signs in again. Legacy review and
+operations mutations use the same policy, even with the new endpoints disabled.
+Legacy reviewer reads still reject disabled targets. No new collection, migration,
+cursor or secret is required.

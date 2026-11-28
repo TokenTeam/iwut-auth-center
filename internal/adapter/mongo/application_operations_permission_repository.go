@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 
-	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	drivermongo "go.mongodb.org/mongo-driver/v2/mongo"
 
 	admin "iwut-auth-center/internal/administrator/domain"
 	domain "iwut-auth-center/internal/applicationoperations/domain"
+	application "iwut-auth-center/internal/applicationpermission/domain"
 	authport "iwut-auth-center/internal/authentication/port"
 )
 
@@ -169,40 +169,30 @@ func (r *ApplicationOperationsPermissionRepository) GetOwn(ctx context.Context, 
 }
 
 func (r *ApplicationOperationsPermissionRepository) Manage(ctx context.Context, command domain.Command) (domain.State, error) {
-	var state domain.State
-	eventID := uuid.NewString()
-	err := r.transaction(ctx, func(tx context.Context) error {
-		if err := r.authorize(tx, command.ActorAuthID); err != nil {
-			return err
-		}
-		before, err := r.snapshot(tx, command.SubjectAuthID)
-		if err != nil {
-			return err
-		}
-		after, err := domain.Change(before, command)
-		if err != nil {
-			return err
-		}
-		if err = r.write(tx, before, after, command, eventID); err != nil {
-			return err
-		}
-		state, err = after.State()
-		return err
-	})
+	if !command.Valid() {
+		return domain.State{}, domain.ErrInvalid
+	}
+	repo := NewApplicationPermissionRepository(r.authentication, r.recoveryReady)
+	change, err := repo.manage(ctx, application.Command(command))
 	if err != nil {
+		var blocked *application.Blocked
+		if errors.As(err, &blocked) {
+			return domain.State{}, &domain.Blocked{Blocker: blocked.Blocker}
+		}
+		for _, pair := range [][2]error{
+			{application.ErrIdentity, domain.ErrIdentity}, {application.ErrForbidden, domain.ErrForbidden},
+			{application.ErrSubject, domain.ErrSubject}, {application.ErrConflict, domain.ErrConflict},
+			{application.ErrInvalid, domain.ErrInvalid}, {application.ErrExhausted, domain.ErrExhausted},
+			{application.ErrUnavailable, domain.ErrUnavailable},
+		} {
+			if errors.Is(err, pair[0]) {
+				return domain.State{}, pair[1]
+			}
+		}
 		return domain.State{}, err
 	}
-	return state, nil
-}
-
-func (r *ApplicationOperationsPermissionRepository) write(ctx context.Context, before, after domain.Snapshot, command domain.Command, eventID string) error {
-	err := r.authentication.writeManagedPermissionTx(ctx, managedPermissionChange{
-		subject: before.AuthID, status: before.AccountStatus, actor: command.ActorAuthID, permission: command.Permission,
-		action: command.Action, reason: command.Reason, eventID: eventID,
-		beforeRevision: before.Revision, afterRevision: after.Revision, beforePermissions: before.Permissions, afterPermissions: after.Permissions,
-	})
-	if errors.Is(err, errManagedPermissionConflict) {
-		return domain.ErrConflict
-	}
-	return err
+	next := change.next
+	state, err := (domain.Snapshot{AuthID: next.AuthID, AccountStatus: next.AccountStatus, Revision: next.Revision, Permissions: next.Permissions}).State()
+	state.GrantBlockers = change.operationsBlockers
+	return state, err
 }

@@ -82,9 +82,6 @@ func (s Snapshot) State() (State, error) {
 		granted := seen[permission]
 		out.Permissions = append(out.Permissions, Permission{Name: permission, Granted: granted, Effective: granted && s.AccountStatus == "ACTIVE"})
 	}
-	if s.AccountStatus == "DISABLED" {
-		out.GrantBlockers = append(out.GrantBlockers, "ACCOUNT_DISABLED")
-	}
 	if !s.EmailVerified {
 		out.GrantBlockers = append(out.GrantBlockers, "EMAIL_REQUIRED")
 	}

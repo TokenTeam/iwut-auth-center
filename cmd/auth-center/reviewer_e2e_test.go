@@ -38,13 +38,15 @@ func runReviewerFlow(t *testing.T, env map[string]string, conn *grpc.ClientConn,
 	t.Helper()
 	issuer := identitypb.NewUserIdentityServiceClient(conn)
 	review := pb.NewReviewerPermissionServiceClient(conn)
-	register := func(label string) *authpb.UserRegistrationResult {
+	register := func(label string) (*authpb.UserRegistrationResult, *ecdsa.PrivateKey) {
 		key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		token := sha256.Sum256([]byte(label))
 		u, _ := registerUser(t, conn, key, token[:])
-		return u
+		return u, key
 	}
-	admin, subject, operator := register("reviewer-admin"), register("reviewer-subject"), register("application-operator")
+	admin, _ := register("reviewer-admin")
+	subject, _ := register("reviewer-subject")
+	operator, operatorKey := register("application-operator")
 	bindEmail := func(user *authpb.UserRegistrationResult, email string) {
 		addAndSwitchLoginEmail(t, conn, user.Session.SessionToken, email)
 	}
@@ -150,6 +152,9 @@ func runReviewerFlow(t *testing.T, env map[string]string, conn *grpc.ClientConn,
 	runApplicationReviewFlow(t, env, conn, serviceKey, keyFile, subject, adminctx, token, issue)
 	runAccountManagementFlow(t, env, conn, admin, issue, bindEmail)
 	runApplicationOperationsPermissionFlow(t, env, conn, operator, adminctx, token, issue)
+	if env[config.ApplicationPermissionManagementEnabledEnv] == "true" {
+		runApplicationPermissionFlow(t, env, conn, operator, operatorKey, adminctx, token, serviceKey, issue)
+	}
 	runPlatformAdministratorFlow(t, env, conn, admin, subject, issue, bindEmail)
 	// A modified payload cannot manufacture management authority.
 	pieces := strings.Split(ordinary, ".")
@@ -223,20 +228,21 @@ func runApplicationOperationsPermissionFlow(t *testing.T, env map[string]string,
 		t.Fatal("disabled own read became success or empty set", err)
 	}
 	blocked, err := client.GetApplicationOperationsPermissions(adminctx, query)
-	if err != nil || blocked.PermissionRevision != 2 || !blocked.Permissions[2].Granted || blocked.Permissions[2].Effective || !slices.Equal(blocked.GrantBlockers, []applicationoperationspb.ApplicationOperationsGrantBlocker{applicationoperationspb.ApplicationOperationsGrantBlocker_APPLICATION_OPERATIONS_GRANT_BLOCKER_ACCOUNT_DISABLED}) {
+	if err != nil || blocked.PermissionRevision != 2 || !blocked.Permissions[2].Granted || blocked.Permissions[2].Effective || len(blocked.GrantBlockers) != 0 {
 		t.Fatal("disabled account was treated as missing email or retained effective operation authority", blocked, err)
 	}
-	if _, err = client.ManageApplicationOperationsPermission(adminctx, &applicationoperationspb.ManageApplicationOperationsPermissionRequest{SubjectAuthId: subject.AuthId, Permission: "app.application.restore", Action: applicationoperationspb.ApplicationOperationsPermissionAction_APPLICATION_OPERATIONS_PERMISSION_ACTION_GRANT, ExpectedPermissionRevision: proto.Int64(2), Reason: "blocked disabled grant"}); status.Code(err) != codes.FailedPrecondition {
-		t.Fatal("disabled verified account accepted new authority", err)
+	prepared, err := client.ManageApplicationOperationsPermission(adminctx, &applicationoperationspb.ManageApplicationOperationsPermissionRequest{SubjectAuthId: subject.AuthId, Permission: "app.application.restore", Action: applicationoperationspb.ApplicationOperationsPermissionAction_APPLICATION_OPERATIONS_PERMISSION_ACTION_GRANT, ExpectedPermissionRevision: proto.Int64(2), Reason: "prepare disabled account"})
+	if err != nil || prepared.PermissionRevision != 3 || !prepared.Permissions[0].Granted || prepared.Permissions[0].Effective {
+		t.Fatal(prepared, err)
 	}
 	revoked, err := client.ManageApplicationOperationsPermission(adminctx, &applicationoperationspb.ManageApplicationOperationsPermissionRequest{
 		SubjectAuthId:              subject.AuthId,
 		Permission:                 applicationoperationspbPermissionSuspend,
 		Action:                     applicationoperationspb.ApplicationOperationsPermissionAction_APPLICATION_OPERATIONS_PERMISSION_ACTION_REVOKE,
-		ExpectedPermissionRevision: proto.Int64(2),
+		ExpectedPermissionRevision: proto.Int64(3),
 		Reason:                     "application suspension duty ended",
 	})
-	if err != nil || revoked.PermissionRevision != 3 || revoked.Permissions[2].Granted {
+	if err != nil || revoked.PermissionRevision != 4 || revoked.Permissions[2].Granted {
 		t.Fatal(revoked, err)
 	}
 	if _, err = accounts.ManageUserAccountStatus(adminctx, &accountpb.ManageUserAccountStatusRequest{SubjectAuthId: subject.AuthId, Action: accountpb.AccountStatusAction_ACCOUNT_STATUS_ACTION_RESTORE, ExpectedAccountRevision: proto.Int64(2), Reason: "operations eligibility check complete"}); err != nil {
@@ -262,14 +268,14 @@ func runApplicationOperationsPermissionFlow(t *testing.T, env map[string]string,
 	defer stop()
 	closedClient := applicationoperationspb.NewApplicationOperationsPermissionServiceClient(closedConnection)
 	blocked, err = closedClient.GetApplicationOperationsPermissions(adminctx, query)
-	if err != nil || blocked.PermissionRevision != 3 || !slices.Equal(blocked.GrantBlockers, []applicationoperationspb.ApplicationOperationsGrantBlocker{applicationoperationspb.ApplicationOperationsGrantBlocker_APPLICATION_OPERATIONS_GRANT_BLOCKER_EMAIL_RECOVERY_UNAVAILABLE}) {
+	if err != nil || blocked.PermissionRevision != 4 || !slices.Equal(blocked.GrantBlockers, []applicationoperationspb.ApplicationOperationsGrantBlocker{applicationoperationspb.ApplicationOperationsGrantBlocker_APPLICATION_OPERATIONS_GRANT_BLOCKER_EMAIL_RECOVERY_UNAVAILABLE}) {
 		t.Fatal("recovery deployment closure was mistaken for missing verified email", blocked, err)
 	}
-	if _, err = closedClient.ManageApplicationOperationsPermission(adminctx, &applicationoperationspb.ManageApplicationOperationsPermissionRequest{SubjectAuthId: subject.AuthId, Permission: applicationoperationspbPermissionSuspend, Action: applicationoperationspb.ApplicationOperationsPermissionAction_APPLICATION_OPERATIONS_PERMISSION_ACTION_GRANT, ExpectedPermissionRevision: proto.Int64(3), Reason: "blocked recovery grant"}); status.Code(err) != codes.FailedPrecondition {
+	if _, err = closedClient.ManageApplicationOperationsPermission(adminctx, &applicationoperationspb.ManageApplicationOperationsPermissionRequest{SubjectAuthId: subject.AuthId, Permission: applicationoperationspbPermissionSuspend, Action: applicationoperationspb.ApplicationOperationsPermissionAction_APPLICATION_OPERATIONS_PERMISSION_ACTION_GRANT, ExpectedPermissionRevision: proto.Int64(4), Reason: "blocked recovery grant"}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatal("recovery-disabled deployment granted operation authority", err)
 	}
 	unchanged, err := client.GetApplicationOperationsPermissions(adminctx, query)
-	if err != nil || unchanged.PermissionRevision != 3 || len(unchanged.GrantBlockers) != 0 || unchanged.Permissions[2].Granted {
+	if err != nil || unchanged.PermissionRevision != 4 || len(unchanged.GrantBlockers) != 0 || unchanged.Permissions[2].Granted {
 		t.Fatal("failed recovery grant changed original ready state", unchanged, err)
 	}
 }

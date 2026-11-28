@@ -25,10 +25,15 @@ func TestIndependentApplicationOperationPermissions(t *testing.T) {
 func TestApplicationOperationGrantBlockersAndDisabledRevoke(t *testing.T) {
 	snapshot := Snapshot{AuthID: "user", AccountStatus: "DISABLED", Permissions: []string{Suspend}, Revision: 1}
 	state, err := snapshot.State()
-	if err != nil || state.Permissions[2].Effective || !reflect.DeepEqual(state.GrantBlockers, []string{"ACCOUNT_DISABLED", "EMAIL_REQUIRED", "EMAIL_RECOVERY_UNAVAILABLE"}) {
+	if err != nil || state.Permissions[2].Effective || !reflect.DeepEqual(state.GrantBlockers, []string{"EMAIL_REQUIRED", "EMAIL_RECOVERY_UNAVAILABLE"}) {
 		t.Fatal(state, err)
 	}
 	if _, err = Change(snapshot, Command{Permission: Restore, Action: "GRANT", ExpectedRevision: 1}); !errors.Is(err, ErrGrantBlocked) {
+		t.Fatal(err)
+	}
+	ready := snapshot
+	ready.EmailVerified, ready.RecoveryReady = true, true
+	if _, err = Change(ready, Command{Permission: Restore, Action: "GRANT", ExpectedRevision: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = Change(snapshot, Command{Permission: Suspend, Action: "REVOKE", ExpectedRevision: 1}); err != nil {

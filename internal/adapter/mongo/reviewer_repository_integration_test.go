@@ -79,13 +79,22 @@ func TestReviewerMongoAtomicAuditConcurrencyAndSubjectRules(t *testing.T) {
 			if subject == "system" {
 				kind, status = "SYSTEM", "ACTIVE"
 			}
-			_, err = db.Collection(PrincipalCollection).InsertOne(t.Context(), bson.M{"authId": subject, "principalType": kind, "accountStatus": status, "permissions": bson.A{}, "permissionRevision": int64(1)})
+			_, err = db.Collection(PrincipalCollection).InsertOne(t.Context(), bson.M{"authId": subject, "principalType": kind, "accountStatus": status, "accountRevision": int64(1), "permissions": bson.A{}, "permissionRevision": int64(1)})
 			if err != nil {
 				t.Fatal(err)
 			}
 		}
 		bad := c
 		bad.SubjectAuthID = subject
+		if subject == "disabled" {
+			if _, err = r.Get(account.WithIdentity(t.Context(), "admin", 1), "admin", subject); !errors.Is(err, domain.ErrSubject) {
+				t.Fatal(subject, err)
+			}
+			if state, err := r.Manage(account.WithIdentity(t.Context(), "admin", 1), bad); err != nil || !state.Has(c.Permission) || state.Revision != 2 {
+				t.Fatal(state, err)
+			}
+			continue
+		}
 		if _, err = r.Manage(account.WithIdentity(t.Context(), "admin", 1), bad); !errors.Is(err, domain.ErrSubject) {
 			t.Fatal(subject, err)
 		}

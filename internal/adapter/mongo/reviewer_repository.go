@@ -3,13 +3,12 @@ package mongo
 import (
 	"context"
 	"errors"
-	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	drivermongo "go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	admin "iwut-auth-center/internal/administrator/domain"
+	application "iwut-auth-center/internal/applicationpermission/domain"
 	"iwut-auth-center/internal/reviewer/domain"
-	"time"
 )
 
 const PermissionAuditCollection = "auth_permission_audit_events"
@@ -124,50 +123,25 @@ func (r *ReviewerRepository) Get(ctx context.Context, actor, subject string) (do
 	return state, nil
 }
 func (r *ReviewerRepository) Manage(ctx context.Context, c domain.Command) (domain.State, error) {
-	var result domain.State
-	eventID := uuid.NewString()
-	err := r.transaction(ctx, func(tx context.Context) error {
-		if err := r.authorize(tx, c.ActorAuthID); err != nil {
-			return err
-		}
-		before, err := r.read(tx, c.SubjectAuthID)
-		if err != nil {
-			return err
-		}
-		next, err := domain.Change(before, c.Permission, c.Action, c.ExpectedRevision)
-		if err != nil {
-			return err
-		}
-		if err = r.write(tx, before, next, c.Permission, c.Action, c.Reason, "USER", c.ActorAuthID, eventID); err != nil {
-			return err
-		}
-		result = next
-		return nil
-	})
+	if !c.Valid() {
+		return domain.State{}, domain.ErrInvalid
+	}
+	repo := NewApplicationPermissionRepository(r.authentication, r.recoveryReady)
+	change, err := repo.manage(ctx, application.Command(c))
 	if err != nil {
+		for _, pair := range [][2]error{
+			{application.ErrIdentity, domain.ErrIdentity}, {application.ErrForbidden, domain.ErrForbidden},
+			{application.ErrSubject, domain.ErrSubject}, {application.ErrConflict, domain.ErrConflict},
+			{application.ErrInvalid, domain.ErrInvalid}, {application.ErrExhausted, domain.ErrExhausted},
+			{application.ErrUnavailable, domain.ErrUnavailable},
+		} {
+			if errors.Is(err, pair[0]) {
+				return domain.State{}, pair[1]
+			}
+		}
 		return domain.State{}, err
 	}
-	return result, nil
-}
-func (r *ReviewerRepository) write(ctx context.Context, before, after domain.State, permission, action, reason, actorType, actor, eventID string) error {
-	now := r.authentication.currentTime(time.Time{})
-	attribution := bson.M{"actorType": actorType}
-	if actor != "" {
-		attribution["actorAuthId"] = actor
-	}
-	result, err := r.authentication.database.Collection(PrincipalCollection).UpdateOne(ctx, bson.M{"authId": before.AuthID, "principalType": "USER", "accountStatus": "ACTIVE", "permissionRevision": before.Revision}, bson.M{"$set": bson.M{"permissions": after.Permissions, "permissionRevision": after.Revision, "permissionUpdatedBy": attribution, "permissionUpdatedAt": now}, "$inc": bson.M{"authenticationFence": int64(1)}})
-	if err != nil {
-		return err
-	}
-	if result.MatchedCount != 1 {
-		return domain.ErrConflict
-	}
-	event := bson.M{"eventId": eventID, "subjectAuthId": before.AuthID, "actorType": actorType, "action": action, "permission": permission, "reason": reason, "beforeRevision": before.Revision, "afterRevision": after.Revision, "beforePermissions": before.Permissions, "afterPermissions": after.Permissions, "occurredAt": now}
-	if actor != "" {
-		event["actorAuthId"] = actor
-	}
-	_, err = r.authentication.database.Collection(PermissionAuditCollection).InsertOne(ctx, event)
-	return err
+	return domain.State{AuthID: change.next.AuthID, Permissions: change.next.Permissions, Revision: change.next.Revision}, nil
 }
 func (r *ReviewerRepository) Bootstrap(ctx context.Context, id string) (bool, error) {
 	repo, _ := NewPlatformAdministratorRepository(r.authentication, r.recoveryReady)

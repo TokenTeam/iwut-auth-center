@@ -254,6 +254,15 @@ func provideUserEndpoints(configuration config.Config, database *drivermongo.Dat
 		}
 		applicationOperations = transport.NewApplicationOperationsPermissionService(applicationoperationsusecase.New(repo, gate))
 	}
+	var applicationPermission *transport.ApplicationPermissionService
+	if ac := configuration.ApplicationPermissionManagement; ac != nil {
+		repo := mongoadapter.NewApplicationPermissionRepository(repository, ac.RecoveryReady && emailLoginService != nil)
+		gate, err := deviceprotocol.NewLimiter(deviceprotocol.RateLimits{BeginGlobal: 1000000, CompleteGlobal: 1000000, BeginSource: 60, CompleteLocator: 10, MaxBuckets: 4096})
+		if err != nil {
+			return nil, err
+		}
+		applicationPermission = transport.NewApplicationPermissionService(repo, gate)
+	}
 	var managedUserSearch *transport.ManagedUserSearchService
 	if configuration.ManagedUserSearchEnabled {
 		limiter, err := deviceprotocol.NewLimiter(deviceprotocol.RateLimits{BeginGlobal: 1000000, CompleteGlobal: 1000000, BeginSource: 60, CompleteLocator: 60, MaxBuckets: 4096})
@@ -372,6 +381,7 @@ func provideUserEndpoints(configuration config.Config, database *drivermongo.Dat
 	}
 	return &transport.UserEndpoints{SessionManagement: sessionManagement, DeveloperManagement: developerManagement, AccountManagement: accountManagement, PlatformAdministrator: administrator, PlatformAdministratorRoster: administratorRoster, AcademicYearPolicy: academicYearPolicy,
 		ApplicationOperations:         applicationOperations,
+		ApplicationPermission:         applicationPermission,
 		ScriptPermission:              scriptPermission,
 		ManagedUserSearch:             managedUserSearch,
 		ManagedUserLookup:             managedUserLookup,

@@ -55,6 +55,7 @@ type Config struct {
 	CredentialManagement            *CredentialManagement
 	Password                        *Password
 	ApplicationOperationsPermission *ApplicationOperationsPermission
+	ApplicationPermissionManagement *ApplicationPermissionManagement
 	ScriptPermission                *ScriptPermission
 	ApplicationClosure              *ApplicationClosure
 	ApplicationCloseReauth          *ApplicationCloseReauth
@@ -253,6 +254,10 @@ func Load(lookup LookupEnv) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	applicationPermissionManagement, err := loadApplicationPermissionManagement(lookup, userEndpoints, issuance)
+	if err != nil {
+		return Config{}, err
+	}
 	scriptPermission, err := loadScriptPermission(lookup, userEndpoints, issuance)
 	if err != nil {
 		return Config{}, err
@@ -352,6 +357,7 @@ func Load(lookup LookupEnv) (Config, error) {
 		ScriptExecutionEnabled:          scriptExecutionEnabled,
 		CredentialManagement:            credentialManagement,
 		ApplicationOperationsPermission: applicationOperationsPermission,
+		ApplicationPermissionManagement: applicationPermissionManagement,
 		ScriptPermission:                scriptPermission,
 		ManagedUserSearchEnabled:        managedUserSearchEnabled,
 		ManagedUserLookup:               managedUserLookup,
