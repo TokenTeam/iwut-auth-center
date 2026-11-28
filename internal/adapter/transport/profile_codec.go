@@ -47,6 +47,9 @@ func (c profileStrictCodec) Unmarshal(data []byte, v any) error {
 		message.ProtoReflect().SetUnknown(protowire.AppendVarint(protowire.AppendTag(nil, 127, protowire.VarintType), 1))
 		return nil
 	}
+	if !managedUserDirectoryWire(data, v) {
+		return markAuthenticationWireRejected(v, len(data) > 16*1024)
+	}
 	if !managedUserLookupWire(data, v) {
 		return markAuthenticationWireRejected(v, len(data) > 16*1024)
 	}

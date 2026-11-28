@@ -1214,6 +1214,33 @@ codec test vector is `internal/adapter/manageduserlookup/testdata/cursor-v1.json
 its key is test-only. Gateway Admin-only exposure and Console delivery remain
 separate gates; keep the new endpoint disabled until those checks complete.
 
+
+`ManagedUserDirectoryService/SearchDirectory` serves the personnel governance
+single-input search at `POST /v1/managed-users:search-directory`. It combines
+the exact paths, Auth ID prefix and developer handle literal substring, and
+returns the highest match type per Auth ID. The new endpoint has independent
+limits and requires a current full administrator on every page.
+
+The new endpoint defaults off. After every handle/closure writer has been
+upgraded, run `auth-center migrate-managed-user-directory apply` against the
+intended Mongo replica set with the standard Mongo URI and database settings.
+The command is safe to rerun and resumes a persisted checkpoint. It verifies
+coverage from both ownership and USER records before marking a generation
+`READY`. Use `status` to inspect the phase. If a rollback, restore, or index
+repair is required, disable the endpoint, run the `invalidate` action first,
+and repeat `apply` after reconciliation. Preserve the authoritative ownership
+and audit rows. A malformed nonempty derived projection requires an operator
+to investigate the source row before removing the derived fields and rerunning
+the migration. Query routes do not serve a projection with an unverified
+generation.
+
+Enable with `AUTH_MANAGED_USER_DIRECTORY_ENDPOINTS_ENABLED=true` and inject a
+separate base64-encoded random 32-byte `AUTH_MANAGED_USER_DIRECTORY_CURSOR_KEY`
+through secret configuration. Existing user endpoints and Auth audience
+identity issuance must be configured. The previous SearchUsers and LookupUsers
+switches remain independent. Enable the gateway binding only on the Admin
+Console surface after integration validation.
+
 UC027 now manages the independent `app.application.search` permission alongside
 suspend/restore. The same three-item allowlist is used for target and own reads;
 only App-audience identities project the current explicit grants. Existing JWS

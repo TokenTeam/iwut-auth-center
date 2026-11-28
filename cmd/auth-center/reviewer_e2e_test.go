@@ -441,5 +441,6 @@ func runApplicationReviewFlow(t *testing.T, env map[string]string, conn *grpc.Cl
 	check(false, false, 9)
 	runScriptPermissionFlow(t, env, conn, appURL, subject, adminctx, adminToken, issue)
 	runManagedUserSearchAndApplicationSearchFlow(t, env, conn, appURL, subject, adminctx, adminToken, issue)
+	runManagedUserDirectoryFlow(t, env, conn, subject, adminctx, adminToken, issue)
 	t.Log("Actual Auth grants and signer -> actual App verifier and both review handlers: independent permissions, legacy compatibility, revocation")
 }

@@ -521,6 +521,9 @@ func (r *AccountClosureRepository) writeTerminalTx(ctx context.Context, t d.Term
 	if e != nil {
 		return e
 	}
+	if e = clearDirectoryGrams(ctx, r.auth.database, t.AuthID); e != nil {
+		return e
+	}
 	_, e = r.auth.database.Collection(AccountClosureTaskCollection).UpdateOne(ctx, bson.M{"operationId": t.OperationID}, bson.M{"$setOnInsert": bson.M{"authId": t.AuthID, "accountRevision": t.AccountRevision, "terminatedAt": t.TerminatedAt, "ledgerConfirmed": false, "step": 0, "localComplete": false, "appComplete": false, "nextAttemptAt": t.TerminatedAt}}, options.UpdateOne().SetUpsert(true))
 	return e
 }

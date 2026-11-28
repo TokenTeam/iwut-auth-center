@@ -96,6 +96,7 @@ type UserEndpoints struct {
 	ScriptPermission              *ScriptPermissionService
 	ManagedUserSearch             *ManagedUserSearchService
 	ManagedUserLookup             *ManagedUserLookupService
+	ManagedUserDirectory          *ManagedUserDirectoryService
 	ApplicationUserStorage        *ApplicationUserStorageService
 	AccountManagement             *AccountManagementService
 	DeveloperApplication          *DeveloperApplicationService
@@ -269,6 +270,9 @@ func newGRPCServer(
 		if endpoints.ManagedUserLookup != nil {
 			managedusersearchpb.RegisterManagedUserLookupServiceServer(server, endpoints.ManagedUserLookup)
 		}
+		if endpoints.ManagedUserDirectory != nil {
+			managedusersearchpb.RegisterManagedUserDirectoryServiceServer(server, endpoints.ManagedUserDirectory)
+		}
 		if endpoints.ApplicationUserStorage != nil {
 			applicationuserstoragepb.RegisterApplicationUserStorageServiceServer(server, endpoints.ApplicationUserStorage)
 		}
@@ -408,6 +412,9 @@ func newHTTPServer(configuration ServerConfig, verifier *ServiceIdentityVerifier
 		if endpoints.ManagedUserLookup != nil {
 			managedusersearchpb.RegisterManagedUserLookupServiceHTTPServer(server, endpoints.ManagedUserLookup)
 		}
+		if endpoints.ManagedUserDirectory != nil {
+			managedusersearchpb.RegisterManagedUserDirectoryServiceHTTPServer(server, endpoints.ManagedUserDirectory)
+		}
 		if endpoints.ApplicationUserStorage != nil {
 			applicationuserstoragepb.RegisterApplicationUserStorageServiceHTTPServer(server, endpoints.ApplicationUserStorage)
 		}
@@ -431,7 +438,7 @@ func newHTTPServer(configuration ServerConfig, verifier *ServiceIdentityVerifier
 func authHTTPFilter(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) {
+		if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) {
 			w.Header().Set("Cache-Control", "private, no-store")
 		}
 		if r.URL.RawQuery != "" || r.URL.ForceQuery {
@@ -477,7 +484,7 @@ func authHTTPDecoder(authenticationLimit int) khttp.DecodeRequestFunc {
 			limit = min(limit, 16*1024)
 		case *applicationoperationspb.ManageApplicationOperationsPermissionRequest, *applicationoperationspb.GetApplicationOperationsPermissionsRequest:
 			limit = min(limit, 16*1024)
-		case *managedusersearchpb.SearchUsersRequest, *managedusersearchpb.LookupUsersRequest:
+		case *managedusersearchpb.SearchUsersRequest, *managedusersearchpb.LookupUsersRequest, *managedusersearchpb.SearchDirectoryRequest:
 			limit = min(limit, 16*1024)
 		case *scriptpermissionpb.GetScriptPermissionsRequest, *scriptpermissionpb.ManageScriptPermissionRequest:
 			limit = min(limit, 16*1024)
@@ -511,6 +518,9 @@ func authHTTPDecoder(authenticationLimit int) khttp.DecodeRequestFunc {
 		}
 		if err := validateEmailAccountJSON(data, value); err != nil {
 			return err
+		}
+		if !managedUserDirectoryJSON(data, value) {
+			return invalidHTTPInput(r)
 		}
 		if !managedUserLookupJSON(data, value) {
 			return invalidHTTPInput(r)
@@ -571,6 +581,8 @@ func invalidHTTPInput(r *http.Request) error {
 		reason = "INVALID_ACADEMIC_YEAR_POLICY_REQUEST"
 	case strings.HasPrefix(r.URL.Path, "/v1/scope-catalog"):
 		reason = "INVALID_SCOPE_MANAGEMENT_REQUEST"
+	case managedUserDirectoryHTTPPath(r.URL.Path):
+		reason = "INVALID_MANAGED_USER_DIRECTORY_REQUEST"
 	case managedUserLookupHTTPPath(r.URL.Path):
 		reason = "INVALID_MANAGED_USER_LOOKUP_REQUEST"
 	case managedUserSearchHTTPPath(r.URL.Path):
@@ -615,7 +627,7 @@ func oversizedHTTPInput(r *http.Request) error {
 		return invalidHTTPInput(r)
 	}
 	reason := "AUTHENTICATION_INPUT_TOO_LARGE"
-	if managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) {
+	if managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) {
 		reason = "MANAGED_USER_SEARCH_REQUEST_TOO_LARGE"
 	}
 	if strings.HasPrefix(r.URL.Path, "/v1/scope-catalog") {
@@ -648,7 +660,7 @@ func oversizedHTTPInput(r *http.Request) error {
 func authHTTPResponseEncoder(w http.ResponseWriter, r *http.Request, value any) error {
 	w.Header().Set("Cache-Control", "no-store")
 	switch value.(type) {
-	case *applicationoperationspb.OwnApplicationOperationsPermissions, *scriptpermissionpb.ScriptPermissions, *managedusersearchpb.SearchUsersResponse, *managedusersearchpb.LookupUsersResponse:
+	case *applicationoperationspb.OwnApplicationOperationsPermissions, *scriptpermissionpb.ScriptPermissions, *managedusersearchpb.SearchUsersResponse, *managedusersearchpb.LookupUsersResponse, *managedusersearchpb.SearchDirectoryResponse:
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("Content-Type", "application/json")
 		data, err := (protojson.MarshalOptions{EmitUnpopulated: true}).Marshal(value.(proto.Message))
@@ -667,7 +679,7 @@ func authHTTPResponseEncoder(w http.ResponseWriter, r *http.Request, value any) 
 
 func authHTTPErrorEncoder(w http.ResponseWriter, r *http.Request, err error) {
 	w.Header().Set("Cache-Control", "no-store")
-	if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) {
+	if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) {
 		w.Header().Set("Cache-Control", "private, no-store")
 	}
 	converted := kerrors.FromError(err)

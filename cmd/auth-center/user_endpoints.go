@@ -272,6 +272,17 @@ func provideUserEndpoints(configuration config.Config, database *drivermongo.Dat
 		repo := mongoadapter.NewManagedUserLookupRepository(repository, codec, lookupadapter.NewLimiter())
 		managedUserLookup = transport.NewManagedUserLookupService(manageduserlookupusecase.New(repo))
 	}
+	var managedUserDirectory *transport.ManagedUserDirectoryService
+	if dc := configuration.ManagedUserDirectory; dc != nil {
+		if err := mongoadapter.VerifyManagedUserDirectoryReady(ctx, database); err != nil {
+			return nil, err
+		}
+		directory, err := mongoadapter.NewManagedUserDirectoryRepository(repository, dc.CursorKey)
+		if err != nil {
+			return nil, err
+		}
+		managedUserDirectory = transport.NewManagedUserDirectoryService(directory)
+	}
 	var scriptPermission *transport.ScriptPermissionService
 	if sc := configuration.ScriptPermission; sc != nil {
 		repo := mongoadapter.NewScriptPermissionRepository(repository, sc.RecoveryReady && emailLoginService != nil)
@@ -342,6 +353,7 @@ func provideUserEndpoints(configuration config.Config, database *drivermongo.Dat
 		ScriptPermission:              scriptPermission,
 		ManagedUserSearch:             managedUserSearch,
 		ManagedUserLookup:             managedUserLookup,
+		ManagedUserDirectory:          managedUserDirectory,
 		CredentialManagement:          credentialRuntime.Service,
 		PasswordManagement:            passwordManagement.Service,
 		PasswordLogin:                 passwordManagement.Login,

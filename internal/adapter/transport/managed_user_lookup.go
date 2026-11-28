@@ -122,10 +122,14 @@ func managedUserLookupError(err error) error {
 }
 
 func managedUserLookupIdentity(v *UserIdentityVerifier) middleware.Middleware {
+	return managedUserGovernanceIdentity(v, managedUserLookupMethod)
+}
+
+func managedUserGovernanceIdentity(v *UserIdentityVerifier, matches func(string) bool) middleware.Middleware {
 	return func(next middleware.Handler) middleware.Handler {
 		return func(ctx context.Context, req any) (any, error) {
 			tr, ok := kt.FromServerContext(ctx)
-			if !ok || !managedUserLookupMethod(tr.Operation()) {
+			if !ok || !matches(tr.Operation()) {
 				return nil, managedUserLookupError(d.ErrIdentity)
 			}
 			tr.ReplyHeader().Set("Cache-Control", "private, no-store")

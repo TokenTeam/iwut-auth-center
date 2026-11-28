@@ -333,7 +333,10 @@ func (r *DeveloperApplicationRepository) claimHandle(ctx context.Context, authID
 			return err
 		}
 	}
-	_, err = collection.InsertOne(ctx, bson.M{"authId": authID, "developerHandle": handle, "claimedAt": now, "eventId": eventID})
+	record := directoryGramFields(handle)
+	record["authId"], record["developerHandle"] = authID, handle
+	record["claimedAt"], record["eventId"] = now, eventID
+	_, err = collection.InsertOne(ctx, record)
 	if duplicateDeveloperHandle(err, handle) {
 		return d.ErrHandleTaken
 	}

@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"io"
 	"iwut-auth-center/internal/adapter/deviceprotocol"
 	mongoadapter "iwut-auth-center/internal/adapter/mongo"
 	"iwut-auth-center/internal/adapter/transport"
@@ -76,6 +77,9 @@ func TestE2E_IdentityIssuance_ProductionWire(t *testing.T) {
 	env[config.ManagedUserSearchEnabledEnv] = "true"
 	env[config.ManagedUserLookupEnabledEnv] = "true"
 	env[config.ManagedUserLookupCursorKeyEnv] = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{11}, 32))
+	env[config.ManagedUserDirectoryEnabledEnv] = "true"
+	env[config.ManagedUserDirectoryCursorKeyEnv] = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{12}, 32))
+	env["AUTH_DEVELOPER_APPLICATION_ENABLED"] = "true"
 	configuration, err := config.Load(func(k string) (string, bool) { v, ok := env[k]; return v, ok })
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +95,15 @@ func TestE2E_IdentityIssuance_ProductionWire(t *testing.T) {
 		_ = database.Drop(ctx)
 		_ = mongoClient.Disconnect(ctx)
 	})
+	if _, cleanup, err := wireApp(configuration); err == nil {
+		cleanup()
+		t.Fatal("unmigrated directory endpoint starting")
+	}
+	t.Setenv(config.MongoURIEnv, uri)
+	t.Setenv(config.MongoDatabaseEnv, dbName)
+	if err := migrateManagedUserDirectory([]string{"apply"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
 	app, cleanup, err := wireApp(configuration)
 	if err != nil {
 		t.Fatal(err)

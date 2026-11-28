@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -47,6 +48,7 @@ type Config struct {
 	ScriptExecutionEnabled          bool
 	ManagedUserSearchEnabled        bool
 	ManagedUserLookup               *ManagedUserLookup
+	ManagedUserDirectory            *ManagedUserDirectory
 	PasswordManagement              bool
 	PasswordLogin                   bool
 	CredentialManagement            *CredentialManagement
@@ -262,6 +264,13 @@ func Load(lookup LookupEnv) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	managedUserDirectory, err := loadManagedUserDirectory(lookup, userEndpoints, issuance)
+	if err != nil {
+		return Config{}, err
+	}
+	if managedUserDirectory != nil && managedUserLookup != nil && bytes.Equal(managedUserDirectory.CursorKey, managedUserLookup.CursorKey) {
+		return Config{}, fmt.Errorf("%w: managed user directory requires an independent cursor key", ErrInvalidConfiguration)
+	}
 	applicationClosure, err := loadApplicationClosure(lookup, callers)
 	if err != nil {
 		return Config{}, err
@@ -337,6 +346,7 @@ func Load(lookup LookupEnv) (Config, error) {
 		ScriptPermission:                scriptPermission,
 		ManagedUserSearchEnabled:        managedUserSearchEnabled,
 		ManagedUserLookup:               managedUserLookup,
+		ManagedUserDirectory:            managedUserDirectory,
 		ApplicationClosure:              applicationClosure,
 		ApplicationCloseReauth:          applicationCloseReauth,
 		SessionManagement:               sessionManagement,

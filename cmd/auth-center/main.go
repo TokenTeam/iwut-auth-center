@@ -24,6 +24,9 @@ func run() error {
 		if os.Args[1] == "reconcile-account-closures" {
 			return reconcileAccountClosures(os.Args[2:], os.Stdout)
 		}
+		if os.Args[1] == "migrate-managed-user-directory" {
+			return migrateManagedUserDirectory(os.Args[2:], os.Stdout)
+		}
 		return fmt.Errorf("unknown command")
 	}
 	configuration, err := config.LoadFromEnvironment()

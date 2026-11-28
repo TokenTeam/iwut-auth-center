@@ -135,32 +135,16 @@ func (r *ManagedUserLookupRepository) lookupTx(ctx context.Context, actor string
 		collection, key = DeveloperHandleCollection, "developerHandle"
 	}
 	if q.Mode == d.Exact {
-		raw, e := r.lookupUnique(ctx, collection, bson.M{key: q.Value})
-		if e != nil {
-			return d.Result{}, d.ErrUnavailable
-		}
-		if raw == nil {
-			if q.Kind == "developerHandle" {
-				// History is never a lookup authority, but a known claim cannot
-				// silently become an unassigned name after ownership corruption.
-				for _, history := range []string{DeveloperActivationCollection, DeveloperApplicationAuditCollection} {
-					evidence, e := r.lookupUnique(ctx, history, bson.M{"developerHandle": q.Value})
-					if e != nil || evidence != nil {
-						return d.Result{}, d.ErrUnavailable
-					}
-				}
-			}
-			return result, nil
-		}
-		item, visible, e := r.lookupItem(ctx, q.Kind, raw)
-		if e != nil {
-			return d.Result{}, d.ErrUnavailable
+		item, visible, err := r.lookupExact(ctx, q.Kind, q.Value)
+		if err != nil {
+			return d.Result{}, err
 		}
 		if visible {
 			result.Items = append(result.Items, item)
 		}
 		return result, nil
 	}
+
 	bound := bson.M{"$gte": q.Value}
 	if upper := d.PrefixUpper(q.Value); upper != "" {
 		bound["$lt"] = upper
@@ -206,6 +190,31 @@ func (r *ManagedUserLookupRepository) lookupTx(ctx context.Context, actor string
 		return d.Result{}, d.ErrUnavailable
 	}
 	return result, nil
+}
+
+func (r *ManagedUserLookupRepository) lookupExact(ctx context.Context, kind, value string) (d.Item, bool, error) {
+	collection, key := PrincipalCollection, "authId"
+	if kind == "developerHandle" {
+		collection, key = DeveloperHandleCollection, "developerHandle"
+	}
+	raw, err := r.lookupUnique(ctx, collection, bson.M{key: value})
+	if err != nil {
+		return d.Item{}, false, err
+	}
+	if raw != nil {
+		return r.lookupItem(ctx, kind, raw)
+	}
+	if kind == "developerHandle" {
+		// History is not an ownership authority. A known claim must not
+		// silently become an unused name when the ownership row is missing.
+		for _, history := range []string{DeveloperActivationCollection, DeveloperApplicationAuditCollection} {
+			evidence, err := r.lookupUnique(ctx, history, bson.M{"developerHandle": value})
+			if err != nil || evidence != nil {
+				return d.Item{}, false, d.ErrUnavailable
+			}
+		}
+	}
+	return d.Item{}, false, nil
 }
 
 func (r *ManagedUserLookupRepository) lookupItem(ctx context.Context, kind string, raw bson.Raw) (d.Item, bool, error) {
