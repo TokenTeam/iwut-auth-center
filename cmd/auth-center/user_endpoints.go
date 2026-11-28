@@ -291,6 +291,20 @@ func provideUserEndpoints(configuration config.Config, database *drivermongo.Dat
 		}
 		managedUserDirectory = transport.NewManagedUserDirectoryService(directory)
 	}
+	var personnelGovernance *transport.PersonnelGovernanceService
+	if pc := configuration.PersonnelGovernance; pc != nil {
+		if err := mongoadapter.EnsurePersonnelGovernanceSchema(ctx, database); err != nil {
+			return nil, fmt.Errorf("ensure personnel governance schema: %w", err)
+		}
+		if err := mongoadapter.EnsureDeveloperApplicationSchema(ctx, database); err != nil {
+			return nil, fmt.Errorf("ensure personnel governance ownership indexes: %w", err)
+		}
+		query, err := mongoadapter.NewPersonnelGovernanceRepository(repository, pc.CursorKey)
+		if err != nil {
+			return nil, err
+		}
+		personnelGovernance = transport.NewPersonnelGovernanceService(query)
+	}
 	var scriptPermission *transport.ScriptPermissionService
 	if sc := configuration.ScriptPermission; sc != nil {
 		repo := mongoadapter.NewScriptPermissionRepository(repository, sc.RecoveryReady && emailLoginService != nil)
@@ -362,6 +376,7 @@ func provideUserEndpoints(configuration config.Config, database *drivermongo.Dat
 		ManagedUserSearch:             managedUserSearch,
 		ManagedUserLookup:             managedUserLookup,
 		ManagedUserDirectory:          managedUserDirectory,
+		PersonnelGovernance:           personnelGovernance,
 		CredentialManagement:          credentialRuntime.Service,
 		PasswordManagement:            passwordManagement.Service,
 		PasswordLogin:                 passwordManagement.Login,

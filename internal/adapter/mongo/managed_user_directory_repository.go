@@ -36,6 +36,10 @@ func NewManagedUserDirectoryRepository(auth *AuthenticationRepository, key []byt
 	if err != nil {
 		return nil, err
 	}
+	return newManagedUserDirectoryRepository(auth, cursor)
+}
+
+func newManagedUserDirectoryRepository(auth *AuthenticationRepository, cursor *codec.CursorCodec) (*ManagedUserDirectoryRepository, error) {
 	limiter, err := deviceprotocol.NewLimiter(deviceprotocol.RateLimits{
 		BeginGlobal: 150, CompleteGlobal: 150, BeginSource: 30, CompleteLocator: 30, MaxBuckets: 4096,
 	})
@@ -49,17 +53,31 @@ func NewManagedUserDirectoryRepository(auth *AuthenticationRepository, key []byt
 }
 
 func (r *ManagedUserDirectoryRepository) SearchDirectory(ctx context.Context, actor string, input d.Request) (d.Result, error) {
+	var result d.Result
+	err := r.withDirectoryRead(ctx, actor, func(tx context.Context, now time.Time) error {
+		query, err := normalizeDirectoryQuery(input)
+		if err != nil {
+			return err
+		}
+		result, err = r.searchPage(tx, actor, query, now)
+		return err
+	})
+	if err != nil {
+		return d.Result{}, err
+	}
+	return result, nil
+}
+
+func (r *ManagedUserDirectoryRepository) withDirectoryRead(ctx context.Context, actor string, read func(context.Context, time.Time) error) error {
 	select {
 	case r.inflight <- struct{}{}:
 		defer func() { <-r.inflight }()
 	default:
-		return d.Result{}, &lookup.RateError{RetryAfter: time.Second}
+		return &lookup.RateError{RetryAfter: time.Second}
 	}
-	var result d.Result
 	var cause error
 	charged := false
 	err := r.auth.WithAuthTransaction(ctx, func(tx context.Context) error {
-		result = d.Result{}
 		cause = r.auth.RequireAdministratorTx(tx, actor)
 		if cause != nil {
 			return cause
@@ -72,29 +90,24 @@ func (r *ManagedUserDirectoryRepository) SearchDirectory(ctx context.Context, ac
 				return cause
 			}
 		}
-		query, e := normalizeDirectoryQuery(input)
-		if e != nil {
-			cause = e
-			return e
-		}
-		result, cause = r.searchPage(tx, actor, query, now)
+		cause = read(tx, now)
 		return cause
 	})
 	if ctx.Err() != nil {
-		return d.Result{}, ctx.Err()
+		return ctx.Err()
 	}
 	if err == nil {
-		return result, nil
+		return nil
 	}
 	switch {
 	case errors.Is(cause, admin.ErrIdentity):
-		return d.Result{}, lookup.ErrIdentity
+		return lookup.ErrIdentity
 	case errors.Is(cause, admin.ErrForbidden):
-		return d.Result{}, lookup.ErrForbidden
+		return lookup.ErrForbidden
 	case errors.Is(cause, d.ErrInvalid), errors.Is(cause, d.ErrCursor), errors.Is(cause, lookup.ErrRate):
-		return d.Result{}, cause
+		return cause
 	default:
-		return d.Result{}, errDirectoryUnavailable
+		return errDirectoryUnavailable
 	}
 }
 
@@ -133,12 +146,10 @@ func (r *ManagedUserDirectoryRepository) searchPage(ctx context.Context, actor s
 	if _, err := r.probeDirectoryGram(ctx, "", 1); err != nil {
 		return d.Result{}, errDirectoryUnavailable
 	}
-	raw, err := r.reader.lookupUnique(ctx, PrincipalCollection, bson.M{"authId": actor})
-	if err != nil || !identityFields(raw, map[string]bson.Type{"accountRevision": bson.TypeInt64, "permissionRevision": bson.TypeInt64}) {
-		return d.Result{}, errDirectoryUnavailable
+	accountRevision, permissionRevision, err := r.actorRevisions(ctx, actor)
+	if err != nil {
+		return d.Result{}, err
 	}
-	accountRevision := raw.Lookup("accountRevision").Int64()
-	permissionRevision := raw.Lookup("permissionRevision").Int64()
 	cursor := d.Cursor{
 		Actor: []byte(actor), Generation: state.Generation, QueryDigest: q.Digest(), PageSize: q.PageSize,
 		AccountRevision: accountRevision, PermissionRevision: permissionRevision,
@@ -188,6 +199,14 @@ func (r *ManagedUserDirectoryRepository) searchPage(ctx context.Context, actor s
 		}
 	}
 	return result, nil
+}
+
+func (r *ManagedUserDirectoryRepository) actorRevisions(ctx context.Context, actor string) (int64, int64, error) {
+	raw, err := r.reader.lookupUnique(ctx, PrincipalCollection, bson.M{"authId": actor})
+	if err != nil || !identityFields(raw, map[string]bson.Type{"accountRevision": bson.TypeInt64, "permissionRevision": bson.TypeInt64}) {
+		return 0, 0, errDirectoryUnavailable
+	}
+	return raw.Lookup("accountRevision").Int64(), raw.Lookup("permissionRevision").Int64(), nil
 }
 
 func validDirectoryPosition(q directoryQuery, c d.Cursor) bool {

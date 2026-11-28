@@ -1253,3 +1253,19 @@ UC027 now manages the independent `app.application.search` permission alongside
 suspend/restore. The same three-item allowlist is used for target and own reads;
 only App-audience identities project the current explicit grants. Existing JWS
 keep their original expiry window after a permission is revoked.
+
+## Personnel governance table (UC-AUTH-039)
+
+`AUTH_PERSONNEL_GOVERNANCE_ENDPOINTS_ENABLED=true` enables the independent
+`PersonnelGovernanceQueryService/ListPersonnel` RPC and
+`POST /v1/personnel-governance:query`. It defaults to false. Enable the existing
+user and identity-issuance configuration and provision a separate Base64-encoded
+random 32-byte `AUTH_PERSONNEL_GOVERNANCE_CURSOR_KEY` through secret configuration.
+
+The Auth process creates the named `personnel_administrator_permission_auth_id`
+Mongo index and the existing developer ownership indexes at startup. The roster
+needs no data backfill. Search reuses the existing managed-user directory READY
+generation and returns unavailable until migration is ready. The roster remains
+available independently. When necessary, run
+`auth-center migrate-managed-user-directory apply` with the target Mongo config.
+New and legacy methods keep separate deployment flags and read budgets.

@@ -49,6 +49,7 @@ type Config struct {
 	ManagedUserSearchEnabled        bool
 	ManagedUserLookup               *ManagedUserLookup
 	ManagedUserDirectory            *ManagedUserDirectory
+	PersonnelGovernance             *PersonnelGovernance
 	PasswordManagement              bool
 	PasswordLogin                   bool
 	CredentialManagement            *CredentialManagement
@@ -271,6 +272,14 @@ func Load(lookup LookupEnv) (Config, error) {
 	if managedUserDirectory != nil && managedUserLookup != nil && bytes.Equal(managedUserDirectory.CursorKey, managedUserLookup.CursorKey) {
 		return Config{}, fmt.Errorf("%w: managed user directory requires an independent cursor key", ErrInvalidConfiguration)
 	}
+	personnelGovernance, err := loadPersonnelGovernance(lookup, userEndpoints, issuance)
+	if err != nil {
+		return Config{}, err
+	}
+	if personnelGovernance != nil && ((managedUserDirectory != nil && bytes.Equal(personnelGovernance.CursorKey, managedUserDirectory.CursorKey)) ||
+		(managedUserLookup != nil && bytes.Equal(personnelGovernance.CursorKey, managedUserLookup.CursorKey))) {
+		return Config{}, fmt.Errorf("%w: personnel governance requires an independent cursor key", ErrInvalidConfiguration)
+	}
 	applicationClosure, err := loadApplicationClosure(lookup, callers)
 	if err != nil {
 		return Config{}, err
@@ -347,6 +356,7 @@ func Load(lookup LookupEnv) (Config, error) {
 		ManagedUserSearchEnabled:        managedUserSearchEnabled,
 		ManagedUserLookup:               managedUserLookup,
 		ManagedUserDirectory:            managedUserDirectory,
+		PersonnelGovernance:             personnelGovernance,
 		ApplicationClosure:              applicationClosure,
 		ApplicationCloseReauth:          applicationCloseReauth,
 		SessionManagement:               sessionManagement,

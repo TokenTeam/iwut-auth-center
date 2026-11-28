@@ -122,10 +122,10 @@ func managedUserLookupError(err error) error {
 }
 
 func managedUserLookupIdentity(v *UserIdentityVerifier) middleware.Middleware {
-	return managedUserGovernanceIdentity(v, managedUserLookupMethod)
+	return managedUserGovernanceIdentity(v, managedUserLookupMethod, "auth.account.manage")
 }
 
-func managedUserGovernanceIdentity(v *UserIdentityVerifier, matches func(string) bool) middleware.Middleware {
+func managedUserGovernanceIdentity(v *UserIdentityVerifier, matches func(string) bool, permission string) middleware.Middleware {
 	return func(next middleware.Handler) middleware.Handler {
 		return func(ctx context.Context, req any) (any, error) {
 			tr, ok := kt.FromServerContext(ctx)
@@ -144,7 +144,7 @@ func managedUserGovernanceIdentity(v *UserIdentityVerifier, matches func(string)
 			if err != nil {
 				return nil, managedUserLookupError(d.ErrIdentity)
 			}
-			if !slices.Contains(identity.Permissions, "auth.account.manage") {
+			if !slices.Contains(identity.Permissions, permission) {
 				return nil, managedUserLookupError(d.ErrForbidden)
 			}
 			message, ok := req.(proto.Message)

@@ -147,6 +147,9 @@ func runPlatformAdministratorFlow(t *testing.T, env map[string]string, conn *grp
 		}
 		t.Log("UC021 roster: generated HTTP/native clients, explicit null, strict four-field projection and unchanged legacy List/Get/Manage")
 	}
+	if env[config.PersonnelGovernanceEnabledEnv] == "true" {
+		runPersonnelGovernanceFlow(t, env, conn, ctx, httpTransport, authHeader(), oldToken, admin.AuthId, subject.AuthId, issue(admin, "iwut-app-center"))
+	}
 	self, err := client.GetPlatformAdministrator(ctx, &pb.GetPlatformAdministratorRequest{SubjectAuthId: admin.AuthId})
 	if err != nil {
 		t.Fatal(err)
@@ -168,6 +171,9 @@ func runPlatformAdministratorFlow(t *testing.T, env map[string]string, conn *grp
 		if _, err := roster.ListPlatformAdministratorRoster(ctx, &pb.ListPlatformAdministratorsRequest{}); status.Code(err) != codes.PermissionDenied {
 			t.Fatal("revoked old JWS listed roster", err)
 		}
+	}
+	if env[config.PersonnelGovernanceEnabledEnv] == "true" {
+		requireRevokedPersonnelGovernance(t, conn, ctx)
 	}
 	fresh := identityPayload(t, issue(admin, "iwut-auth-center"))
 	if len(fresh["permissions"].([]any)) != 0 {

@@ -80,6 +80,8 @@ func TestE2E_IdentityIssuance_ProductionWire(t *testing.T) {
 	env[config.PlatformAdministratorRosterEnabledEnv] = "true"
 	env[config.ManagedUserDirectoryEnabledEnv] = "true"
 	env[config.ManagedUserDirectoryCursorKeyEnv] = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{12}, 32))
+	env[config.PersonnelGovernanceEnabledEnv] = "true"
+	env[config.PersonnelGovernanceCursorKeyEnv] = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{13}, 32))
 	env["AUTH_DEVELOPER_APPLICATION_ENABLED"] = "true"
 	configuration, err := config.Load(func(k string) (string, bool) { v, ok := env[k]; return v, ok })
 	if err != nil {
