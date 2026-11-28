@@ -80,6 +80,73 @@ func runPlatformAdministratorFlow(t *testing.T, env map[string]string, conn *grp
 			t.Fatal(response.StatusCode, string(data))
 		}
 	}
+	if env[config.PlatformAdministratorRosterEnabledEnv] == "true" {
+		roster := pb.NewPlatformAdministratorRosterServiceClient(conn)
+		httpRoster := pb.NewPlatformAdministratorRosterServiceHTTPClient(httpTransport)
+		first, err := httpRoster.ListPlatformAdministratorRoster(t.Context(),
+			&pb.ListPlatformAdministratorsRequest{PageSize: proto.Int32(1)}, authHeader())
+		if err != nil || len(first.GetItems()) != 1 || first.NextAfterAuthId != first.Items[0].SubjectAuthId {
+			t.Fatal(first, err)
+		}
+		second, err := roster.ListPlatformAdministratorRoster(ctx,
+			&pb.ListPlatformAdministratorsRequest{AfterAuthId: first.NextAfterAuthId})
+		if err != nil || len(second.GetItems()) != 1 || second.NextAfterAuthId != "" {
+			t.Fatal(second, err)
+		}
+		for _, row := range []*pb.PlatformAdministratorRosterItem{first.Items[0], second.Items[0]} {
+			if !row.Effective || (row.SubjectAuthId == admin.AuthId && row.DeveloperHandle != nil) ||
+				(row.SubjectAuthId == subject.AuthId && row.GetDeveloperHandle().GetValue() != "test-123_lab") {
+				t.Fatal(row)
+			}
+		}
+		ordinary := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("x-iwut-identity", issue(admin, "iwut-app-center")))
+		if _, err := roster.ListPlatformAdministratorRoster(ordinary, &pb.ListPlatformAdministratorsRequest{}); status.Code(err) != codes.Unauthenticated {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			body   string
+			status int
+		}{
+			{`{}`, 200},
+			{`{"pageSize":0}`, 400},
+			{`{"pageSize":1,"pageSize":2}`, 400},
+			{`{"unknown":1}`, 400},
+			{`{"afterAuthId":"` + strings.Repeat("a", 16*1024) + `"}`, 413},
+		} {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
+				"http://"+env[config.HTTPAddrEnv]+"/v1/platform-administrators:roster", strings.NewReader(tc.body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("x-iwut-identity", oldToken)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := io.ReadAll(res.Body)
+			res.Body.Close()
+			if err != nil || res.StatusCode != tc.status || res.Header.Get("Cache-Control") != "private, no-store" {
+				t.Fatal(res.StatusCode, string(data), err)
+			}
+			if tc.status != 200 {
+				continue
+			}
+			var body struct{ Items []map[string]any }
+			if err := json.Unmarshal(data, &body); err != nil || len(body.Items) != 2 {
+				t.Fatal(string(data), err)
+			}
+			for _, row := range body.Items {
+				handle, present := row["developerHandle"]
+				if len(row) != 4 || !present || row["accountStatus"] != "ACTIVE" || row["effective"] != true ||
+					(row["subjectAuthId"] == admin.AuthId && handle != nil) ||
+					(row["subjectAuthId"] == subject.AuthId && handle != "test-123_lab") {
+					t.Fatal(row)
+				}
+			}
+		}
+		t.Log("UC021 roster: generated HTTP/native clients, explicit null, strict four-field projection and unchanged legacy List/Get/Manage")
+	}
 	self, err := client.GetPlatformAdministrator(ctx, &pb.GetPlatformAdministratorRequest{SubjectAuthId: admin.AuthId})
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +161,12 @@ func runPlatformAdministratorFlow(t *testing.T, env map[string]string, conn *grp
 	}} {
 		if e := call(); status.Code(e) != codes.PermissionDenied {
 			t.Fatal("revoked old JWS", e)
+		}
+	}
+	if env[config.PlatformAdministratorRosterEnabledEnv] == "true" {
+		roster := pb.NewPlatformAdministratorRosterServiceClient(conn)
+		if _, err := roster.ListPlatformAdministratorRoster(ctx, &pb.ListPlatformAdministratorsRequest{}); status.Code(err) != codes.PermissionDenied {
+			t.Fatal("revoked old JWS listed roster", err)
 		}
 	}
 	fresh := identityPayload(t, issue(admin, "iwut-auth-center"))

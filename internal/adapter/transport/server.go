@@ -91,6 +91,7 @@ type UserEndpoints struct {
 	SessionManagement             *SessionManagementService
 	DeveloperManagement           *DeveloperManagementService
 	PlatformAdministrator         *PlatformAdministratorService
+	PlatformAdministratorRoster   *PlatformAdministratorRosterService
 	AcademicYearPolicy            *AcademicYearPolicyService
 	ApplicationOperations         *ApplicationOperationsPermissionService
 	ScriptPermission              *ScriptPermissionService
@@ -252,6 +253,9 @@ func newGRPCServer(
 		if endpoints.PlatformAdministrator != nil {
 			adminpb.RegisterPlatformAdministratorServiceServer(server, endpoints.PlatformAdministrator)
 		}
+		if endpoints.PlatformAdministratorRoster != nil {
+			adminpb.RegisterPlatformAdministratorRosterServiceServer(server, endpoints.PlatformAdministratorRoster)
+		}
 		if endpoints.AcademicYearPolicy != nil {
 			academicyearpb.RegisterAcademicYearPolicyServiceServer(server, endpoints.AcademicYearPolicy)
 		}
@@ -394,6 +398,9 @@ func newHTTPServer(configuration ServerConfig, verifier *ServiceIdentityVerifier
 		if endpoints.PlatformAdministrator != nil {
 			adminpb.RegisterPlatformAdministratorServiceHTTPServer(server, endpoints.PlatformAdministrator)
 		}
+		if endpoints.PlatformAdministratorRoster != nil {
+			adminpb.RegisterPlatformAdministratorRosterServiceHTTPServer(server, endpoints.PlatformAdministratorRoster)
+		}
 		if endpoints.AcademicYearPolicy != nil {
 			academicyearpb.RegisterAcademicYearPolicyServiceHTTPServer(server, endpoints.AcademicYearPolicy)
 		}
@@ -438,7 +445,7 @@ func newHTTPServer(configuration ServerConfig, verifier *ServiceIdentityVerifier
 func authHTTPFilter(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) {
+		if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) || isPlatformAdministratorRosterPath(r.URL.Path) {
 			w.Header().Set("Cache-Control", "private, no-store")
 		}
 		if r.URL.RawQuery != "" || r.URL.ForceQuery {
@@ -660,7 +667,7 @@ func oversizedHTTPInput(r *http.Request) error {
 func authHTTPResponseEncoder(w http.ResponseWriter, r *http.Request, value any) error {
 	w.Header().Set("Cache-Control", "no-store")
 	switch value.(type) {
-	case *applicationoperationspb.OwnApplicationOperationsPermissions, *scriptpermissionpb.ScriptPermissions, *managedusersearchpb.SearchUsersResponse, *managedusersearchpb.LookupUsersResponse, *managedusersearchpb.SearchDirectoryResponse:
+	case *applicationoperationspb.OwnApplicationOperationsPermissions, *scriptpermissionpb.ScriptPermissions, *managedusersearchpb.SearchUsersResponse, *managedusersearchpb.LookupUsersResponse, *managedusersearchpb.SearchDirectoryResponse, *adminpb.PlatformAdministratorRosterPage:
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("Content-Type", "application/json")
 		data, err := (protojson.MarshalOptions{EmitUnpopulated: true}).Marshal(value.(proto.Message))
@@ -679,7 +686,7 @@ func authHTTPResponseEncoder(w http.ResponseWriter, r *http.Request, value any) 
 
 func authHTTPErrorEncoder(w http.ResponseWriter, r *http.Request, err error) {
 	w.Header().Set("Cache-Control", "no-store")
-	if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) {
+	if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) || isPlatformAdministratorRosterPath(r.URL.Path) {
 		w.Header().Set("Cache-Control", "private, no-store")
 	}
 	converted := kerrors.FromError(err)

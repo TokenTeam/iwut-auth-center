@@ -215,6 +215,7 @@ func provideUserEndpoints(configuration config.Config, database *drivermongo.Dat
 		developerApplication = transport.NewDeveloperApplicationService(developerusecase.NewApplication(repo, gate, dc.RecoveryReady && emailLoginService != nil), c.Authentication.MaxMessageBytes)
 	}
 	var administrator *transport.PlatformAdministratorService
+	var administratorRoster *transport.PlatformAdministratorRosterService
 	if ac := configuration.PlatformAdministrator; ac != nil {
 		repo, err := mongoadapter.NewPlatformAdministratorRepository(repository, ac.RecoveryReady && emailLoginService != nil)
 		if err != nil {
@@ -224,7 +225,14 @@ func provideUserEndpoints(configuration config.Config, database *drivermongo.Dat
 		if err != nil {
 			return nil, err
 		}
-		administrator = transport.NewPlatformAdministratorService(adminusecase.New(repo, gate))
+		service := adminusecase.New(repo, gate)
+		administrator = transport.NewPlatformAdministratorService(service)
+		if ac.RosterEnabled {
+			if err := mongoadapter.EnsureDeveloperApplicationSchema(ctx, database); err != nil {
+				return nil, err
+			}
+			administratorRoster = transport.NewPlatformAdministratorRosterService(service)
+		}
 	}
 	var academicYearPolicy *transport.AcademicYearPolicyService
 	if ac := configuration.AcademicYearPolicy; ac != nil {
@@ -348,7 +356,7 @@ func provideUserEndpoints(configuration config.Config, database *drivermongo.Dat
 		}
 		applicationUserStorage = transport.NewApplicationUserStorageService(applicationuserstorageusecase.New(repo))
 	}
-	return &transport.UserEndpoints{SessionManagement: sessionManagement, DeveloperManagement: developerManagement, AccountManagement: accountManagement, PlatformAdministrator: administrator, AcademicYearPolicy: academicYearPolicy,
+	return &transport.UserEndpoints{SessionManagement: sessionManagement, DeveloperManagement: developerManagement, AccountManagement: accountManagement, PlatformAdministrator: administrator, PlatformAdministratorRoster: administratorRoster, AcademicYearPolicy: academicYearPolicy,
 		ApplicationOperations:         applicationOperations,
 		ScriptPermission:              scriptPermission,
 		ManagedUserSearch:             managedUserSearch,

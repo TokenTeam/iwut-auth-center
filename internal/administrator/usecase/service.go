@@ -49,12 +49,23 @@ func (s *Service) Get(ctx context.Context, actor, subject string) (d.State, erro
 	}
 	return s.repo.Get(ctx, actor, subject)
 }
-func (s *Service) List(ctx context.Context, actor, after string, size int) (d.Page, error) {
+func (s *Service) admitPage(actor, after string, size int) error {
 	if size < 1 || size > 50 || (after != "" && !d.ValidID(after)) {
-		return d.Page{}, d.ErrInvalid
+		return d.ErrInvalid
 	}
-	if e := s.gate(actor, false); e != nil {
-		return d.Page{}, e
+	return s.gate(actor, false)
+}
+
+func (s *Service) List(ctx context.Context, actor, after string, size int) (d.Page, error) {
+	if err := s.admitPage(actor, after, size); err != nil {
+		return d.Page{}, err
 	}
 	return s.repo.List(ctx, actor, after, size)
+}
+
+func (s *Service) ListRoster(ctx context.Context, actor, after string, size int) (d.RosterPage, error) {
+	if err := s.admitPage(actor, after, size); err != nil {
+		return d.RosterPage{}, err
+	}
+	return s.repo.ListRoster(ctx, actor, after, size)
 }

@@ -27,6 +27,11 @@ func (r *repository) List(context.Context, string, string, int) (d.Page, error) 
 	return d.Page{}, nil
 }
 
+func (r *repository) ListRoster(context.Context, string, string, int) (d.RosterPage, error) {
+	r.calls++
+	return d.RosterPage{}, nil
+}
+
 type limiter struct{ reads, writes int }
 
 func (l *limiter) AllowBegin(string, time.Time) bool    { l.reads++; return l.reads <= 2 }
@@ -44,7 +49,7 @@ func TestLimitsSeparateReadsAndWritesAndValidateBeforeRepository(t *testing.T) {
 	if _, e := s.List(t.Context(), "a", "", 20); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := s.Get(t.Context(), "a", "b"); e != nil {
+	if _, e := s.ListRoster(t.Context(), "a", "", 20); e != nil {
 		t.Fatal(e)
 	}
 	if _, e := s.Get(t.Context(), "a", "b"); !errors.Is(e, d.ErrRate) {

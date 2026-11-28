@@ -846,6 +846,14 @@ The service verifies the signed management claim and reads the current complete
 administrator bundle before every read/write. HTTP uses strict ProtoJSON, no query,
 16 KiB bodies and `Cache-Control: no-store`. Gateway route rollout remains separate.
 
+`AUTH_PLATFORM_ADMIN_ROSTER_ENDPOINTS_ENABLED=true` additionally enables
+`PlatformAdministratorRosterService/ListPlatformAdministratorRoster` and
+`POST /v1/platform-administrators:roster`. It defaults to false and requires the
+administrator endpoints above. It shares the administrator read limit and returns
+Auth ID, account status, effective status and a nullable developer handle per row.
+The roster uses existing developer ownership indexes and requires no data backfill
+or new secrets.
+
 Grants require a verified email and both `AUTH_EMAIL_RECOVERY_READY=true` and an
 operationally configured `AUTH_EMAIL_LOGIN_ENABLED=true`. These conditions do not
 block revocation or reads. The four permissions are an indivisible bundle; partial

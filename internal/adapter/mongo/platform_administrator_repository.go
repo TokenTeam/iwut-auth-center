@@ -148,6 +148,10 @@ func (a *AuthenticationRepository) administratorSnapshotTx(ctx context.Context, 
 	if err != nil {
 		return d.Snapshot{}, d.ErrUnavailable
 	}
+	return administratorSnapshotFromRaw(raw, id)
+}
+
+func administratorSnapshotFromRaw(raw bson.Raw, id string) (d.Snapshot, error) {
 	if !identityFields(raw, map[string]bson.Type{"authId": bson.TypeString, "principalType": bson.TypeString, "accountStatus": bson.TypeString}) {
 		return d.Snapshot{}, d.ErrUnavailable
 	}
@@ -281,14 +285,12 @@ func (r *PlatformAdministratorRepository) List(ctx context.Context, actor, after
 			return e
 		}
 		out = d.Page{Items: []d.State{}, ObservedAt: r.authentication.currentTime(time.Time{})}
-		cursor, e := r.authentication.database.Collection(PrincipalCollection).Find(tx, bson.M{"authId": bson.M{"$gt": after}, "permissions": bson.M{"$in": d.Permissions()}}, options.Find().SetSort(bson.D{{Key: "authId", Value: 1}}).SetCollation(&options.Collation{Locale: "simple"}).SetLimit(int64(size+1)))
+		candidates, e := r.administratorCandidatesTx(tx, after, size)
 		if e != nil {
 			return e
 		}
-		defer cursor.Close(tx)
-		for cursor.Next(tx) {
-			var raw bson.Raw
-			if cursor.Decode(&raw) != nil || raw.Lookup("authId").Type != bson.TypeString {
+		for _, raw := range candidates {
+			if raw.Lookup("authId").Type != bson.TypeString {
 				return d.ErrUnavailable
 			}
 			s, e := r.snapshot(tx, raw.Lookup("authId").StringValue())
@@ -305,13 +307,77 @@ func (r *PlatformAdministratorRepository) List(ctx context.Context, actor, after
 			}
 			out.Items = append(out.Items, state)
 		}
-		return cursor.Err()
+		return nil
 	})
 	if e != nil {
 		return d.Page{}, e
 	}
 	return out, nil
 }
+func (r *PlatformAdministratorRepository) administratorCandidatesTx(ctx context.Context, after string, size int) ([]bson.Raw, error) {
+	cursor, err := r.authentication.database.Collection(PrincipalCollection).Find(ctx,
+		bson.M{"authId": bson.M{"$gt": after}, "permissions": bson.M{"$in": d.Permissions()}},
+		options.Find().SetSort(bson.D{{Key: "authId", Value: 1}}).
+			SetCollation(&options.Collation{Locale: "simple"}).SetLimit(int64(size+1)))
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+	var rows []bson.Raw
+	if err := cursor.All(ctx, &rows); err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+func (r *PlatformAdministratorRepository) ListRoster(ctx context.Context, actor, after string, size int) (d.RosterPage, error) {
+	var result d.RosterPage
+	err := r.transaction(ctx, func(tx context.Context) error {
+		if err := r.authentication.RequireAdministratorTx(tx, actor); err != nil {
+			return err
+		}
+		result = d.RosterPage{Items: []d.RosterItem{}, ObservedAt: r.authentication.currentTime(time.Time{})}
+		candidates, err := r.administratorCandidatesTx(tx, after, size)
+		if err != nil {
+			return err
+		}
+		reader := ManagedUserLookupRepository{auth: r.authentication}
+		for _, raw := range candidates {
+			id, ok := raw.Lookup("authId").StringValueOK()
+			if !ok {
+				return d.ErrUnavailable
+			}
+			snapshot, err := administratorSnapshotFromRaw(raw, id)
+			if err != nil {
+				return d.ErrUnavailable
+			}
+			state, err := snapshot.State()
+			if err != nil || !state.Granted {
+				return d.ErrUnavailable
+			}
+			if len(result.Items) == size {
+				result.NextAfterAuthID = result.Items[size-1].AuthID
+				break
+			}
+			// The lookup uses existing ownership and evidence indexes. Its
+			// fields are validated against this already selected USER in tx.
+			item, visible, err := reader.lookupItem(tx, "authId", raw)
+			if err != nil || !visible {
+				return d.ErrUnavailable
+			}
+			result.Items = append(result.Items, d.RosterItem{
+				AuthID: id, AccountStatus: state.AccountStatus,
+				Effective: state.Effective(), DeveloperHandle: item.DeveloperHandle,
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return d.RosterPage{}, err
+	}
+	return result, nil
+}
+
 func (r *PlatformAdministratorRepository) Manage(ctx context.Context, c d.Command) (d.State, error) {
 	var out d.State
 	eventID := uuid.NewString()

@@ -148,6 +148,17 @@ type Page struct {
 	NextAfterAuthID string
 	ObservedAt      time.Time
 }
+type RosterItem struct {
+	AuthID          string
+	AccountStatus   string
+	Effective       bool
+	DeveloperHandle string
+}
+type RosterPage struct {
+	Items           []RosterItem
+	NextAfterAuthID string
+	ObservedAt      time.Time
+}
 type BootstrapResult struct {
 	Applied bool
 	EventID string

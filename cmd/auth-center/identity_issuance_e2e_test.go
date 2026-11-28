@@ -77,6 +77,7 @@ func TestE2E_IdentityIssuance_ProductionWire(t *testing.T) {
 	env[config.ManagedUserSearchEnabledEnv] = "true"
 	env[config.ManagedUserLookupEnabledEnv] = "true"
 	env[config.ManagedUserLookupCursorKeyEnv] = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{11}, 32))
+	env[config.PlatformAdministratorRosterEnabledEnv] = "true"
 	env[config.ManagedUserDirectoryEnabledEnv] = "true"
 	env[config.ManagedUserDirectoryCursorKeyEnv] = base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{12}, 32))
 	env["AUTH_DEVELOPER_APPLICATION_ENABLED"] = "true"

@@ -13,7 +13,7 @@ import (
 )
 
 func isPlatformAdministratorOperation(op string) bool {
-	return op == pb.PlatformAdministratorService_ManagePlatformAdministrator_FullMethodName || op == pb.PlatformAdministratorService_GetPlatformAdministrator_FullMethodName || op == pb.PlatformAdministratorService_ListPlatformAdministrators_FullMethodName
+	return op == pb.PlatformAdministratorService_ManagePlatformAdministrator_FullMethodName || op == pb.PlatformAdministratorService_GetPlatformAdministrator_FullMethodName || op == pb.PlatformAdministratorService_ListPlatformAdministrators_FullMethodName || isPlatformAdministratorRosterOperation(op)
 }
 
 type PlatformAdministratorService struct {

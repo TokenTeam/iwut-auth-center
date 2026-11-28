@@ -35,7 +35,7 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 				return nil, reviewerError(domain.ErrForbidden)
 			}
 			scriptMethod := scriptPermissionMethod(tr.Operation())
-			if ownApplicationOperationsPermissionMethod(tr.Operation()) || scriptMethod {
+			if ownApplicationOperationsPermissionMethod(tr.Operation()) || scriptMethod || isPlatformAdministratorRosterOperation(tr.Operation()) {
 				tr.ReplyHeader().Set("Cache-Control", "private, no-store")
 			}
 			if managedUserDirectoryMethod(tr.Operation()) {
