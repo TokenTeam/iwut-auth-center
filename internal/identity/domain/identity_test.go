@@ -35,6 +35,25 @@ func TestApplicationOperationsPermissionsProjectOnlyToAppAudience(t *testing.T) 
 	}
 }
 
+func TestProfileHistoryProjectOnlyExplicitAppGrant(t *testing.T) {
+	now := time.Now()
+	snapshot := Snapshot{AccountRevision: 1, AuthID: "operator", PermissionRevision: 2, SessionExpiresAt: now.Add(time.Hour)}
+	snapshot.Permissions = []string{"auth.platform-admin.manage", "app.version.review.history.read", "app.script.review.history.read"}
+	app, err := Project(snapshot, AppAudience, "app-jti", now, time.Minute)
+	if err != nil || len(app.Permissions) != 0 {
+		t.Fatal(app, err)
+	}
+	snapshot.Permissions = append(snapshot.Permissions, "app.profile.review.history.read")
+	app, err = Project(snapshot, AppAudience, "app-jti", now, time.Minute)
+	if err != nil || !slices.Equal(app.Permissions, []string{"app.profile.review.history.read"}) {
+		t.Fatal(app, err)
+	}
+	auth, err := Project(snapshot, AuthAudience, "auth-jti", now, time.Minute)
+	if err != nil || !slices.Equal(auth.Permissions, []string{"auth.platform-admin.manage"}) {
+		t.Fatal(auth, err)
+	}
+}
+
 func TestScriptPermissionProjectionIsExplicitAndAppOnly(t *testing.T) {
 	now := time.Now()
 	original := []string{"app.application.restore", "app.application.suspend", "app.profile.review", "app.version.review"}

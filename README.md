@@ -1285,3 +1285,13 @@ until the account is restored and the user signs in again. Legacy review and
 operations mutations use the same policy, even with the new endpoints disabled.
 Legacy reviewer reads still reject disabled targets. No new collection, migration,
 cursor or secret is required.
+
+## Profile review history permission (UC-AUTH-041)
+
+`AUTH_REVIEW_HISTORY_PERMISSION_ENDPOINTS_ENABLED=true` enables the independent
+`ReviewHistoryPermissionManagementService`. User endpoints and identity issuance
+must already be configured. Full administrators can explicitly grant or revoke
+`app.profile.review.history.read` for ordinary users. The current user can inspect
+their own profile-review workspace permissions without the administrator role.
+Fresh App-audience identities carry the history permission only for an explicit
+grant. No migration or new secret is needed.

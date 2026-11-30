@@ -16,6 +16,7 @@ import (
 	developer "iwut-auth-center/internal/developer/domain"
 	"iwut-auth-center/internal/reviewer/domain"
 	"iwut-auth-center/internal/reviewer/usecase"
+	reviewhistory "iwut-auth-center/internal/reviewhistorypermission/domain"
 	scopemanagement "iwut-auth-center/internal/scopemanagement/domain"
 	scriptpermission "iwut-auth-center/internal/scriptpermission/domain"
 	"slices"
@@ -37,7 +38,8 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 			}
 			scriptMethod := scriptPermissionMethod(tr.Operation())
 			applicationPermission := applicationPermissionMethod(tr.Operation())
-			if ownApplicationOperationsPermissionMethod(tr.Operation()) || scriptMethod || isPlatformAdministratorRosterOperation(tr.Operation()) || applicationPermission {
+			reviewHistoryPermission := reviewHistoryPermissionMethod(tr.Operation())
+			if ownApplicationOperationsPermissionMethod(tr.Operation()) || scriptMethod || isPlatformAdministratorRosterOperation(tr.Operation()) || applicationPermission || reviewHistoryPermission {
 				tr.ReplyHeader().Set("Cache-Control", "private, no-store")
 			}
 			if managedUserDirectoryMethod(tr.Operation()) {
@@ -55,7 +57,7 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 			if accountManagementMethod(tr.Operation()) {
 				return accountManagementIdentity(v)(next)(ctx, req)
 			}
-			if !isReviewerOperation(tr.Operation()) && !isPlatformAdministratorOperation(tr.Operation()) && !academicYearPolicyMethod(tr.Operation()) && !scopeManagementMethod(tr.Operation()) && !isDeveloperManagementOperation(tr.Operation()) && !applicationOperationsPermissionMethod(tr.Operation()) && !scriptMethod && !applicationPermission {
+			if !isReviewerOperation(tr.Operation()) && !isPlatformAdministratorOperation(tr.Operation()) && !academicYearPolicyMethod(tr.Operation()) && !scopeManagementMethod(tr.Operation()) && !isDeveloperManagementOperation(tr.Operation()) && !applicationOperationsPermissionMethod(tr.Operation()) && !scriptMethod && !applicationPermission && !reviewHistoryPermission {
 				return UserProfileIdentityMiddleware(v)(next)(ctx, req)
 			}
 			values := tr.RequestHeader().Values(UserIdentityHeader)
@@ -71,7 +73,7 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 				return nil, transportStatus(codes.Unauthenticated, "INVALID_USER_IDENTITY", "invalid user identity")
 			}
 			required := domain.Manager
-			if isPlatformAdministratorOperation(tr.Operation()) || academicYearPolicyMethod(tr.Operation()) || scopeManagementMethod(tr.Operation()) || applicationOperationsPermissionMethod(tr.Operation()) || scriptMethod || applicationPermission {
+			if isPlatformAdministratorOperation(tr.Operation()) || academicYearPolicyMethod(tr.Operation()) || scopeManagementMethod(tr.Operation()) || applicationOperationsPermissionMethod(tr.Operation()) || scriptMethod || applicationPermission || reviewHistoryPermission {
 				required = admin.Manager
 			}
 			if isDeveloperManagementOperation(tr.Operation()) {
@@ -79,7 +81,10 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 			}
 			// Only the exact own-read operations are ordinary USER access. Never
 			// relax the target Get/Manage methods or the service as a whole.
-			if !ownApplicationOperationsPermissionMethod(tr.Operation()) && !ownScriptPermissionMethod(tr.Operation()) && !slices.Contains(identity.Permissions, required) {
+			if !ownApplicationOperationsPermissionMethod(tr.Operation()) && !ownScriptPermissionMethod(tr.Operation()) && !ownReviewWorkspacePermissionMethod(tr.Operation()) && !slices.Contains(identity.Permissions, required) {
+				if reviewHistoryPermission {
+					return nil, reviewHistoryPermissionStatus(reviewhistory.ErrForbidden)
+				}
 				if applicationPermission {
 					return nil, applicationPermissionStatus(applicationpermission.ErrForbidden)
 				}
@@ -108,6 +113,9 @@ func UserCapabilityIdentityMiddleware(v *UserIdentityVerifier) middleware.Middle
 				limit = scopeManagementMessageLimit
 			}
 			if msg, ok := req.(proto.Message); !ok || proto.Size(msg) > limit {
+				if reviewHistoryPermission {
+					return nil, transportStatus(codes.ResourceExhausted, reviewHistoryPermissionTooLarge, "request is too large")
+				}
 				if applicationPermission {
 					return nil, transportStatus(codes.ResourceExhausted, applicationPermissionTooLarge, "request is too large")
 				}

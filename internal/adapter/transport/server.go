@@ -46,6 +46,7 @@ import (
 	dp "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/oauth_delegation"
 	gp "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/oauth_grant"
 	adminpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/platform_administrator"
+	reviewhistorypb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/review_history_permission_management"
 	reviewerpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/reviewer_permission"
 	scopecatalogv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/scope_catalog"
 	scopemanagementpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/scope_management"
@@ -96,6 +97,7 @@ type UserEndpoints struct {
 	AcademicYearPolicy            *AcademicYearPolicyService
 	ApplicationOperations         *ApplicationOperationsPermissionService
 	ApplicationPermission         *ApplicationPermissionService
+	ReviewHistoryPermission       *ReviewHistoryPermissionService
 	ScriptPermission              *ScriptPermissionService
 	ManagedUserSearch             *ManagedUserSearchService
 	ManagedUserLookup             *ManagedUserLookupService
@@ -271,6 +273,9 @@ func newGRPCServer(
 		if endpoints.ApplicationPermission != nil {
 			applicationpermissionpb.RegisterApplicationPermissionManagementServiceServer(server, endpoints.ApplicationPermission)
 		}
+		if endpoints.ReviewHistoryPermission != nil {
+			reviewhistorypb.RegisterReviewHistoryPermissionManagementServiceServer(server, endpoints.ReviewHistoryPermission)
+		}
 		if endpoints.ScriptPermission != nil {
 			scriptpermissionpb.RegisterScriptPermissionServiceServer(server, endpoints.ScriptPermission)
 		}
@@ -422,6 +427,9 @@ func newHTTPServer(configuration ServerConfig, verifier *ServiceIdentityVerifier
 		if endpoints.ApplicationPermission != nil {
 			applicationpermissionpb.RegisterApplicationPermissionManagementServiceHTTPServer(server, endpoints.ApplicationPermission)
 		}
+		if endpoints.ReviewHistoryPermission != nil {
+			reviewhistorypb.RegisterReviewHistoryPermissionManagementServiceHTTPServer(server, endpoints.ReviewHistoryPermission)
+		}
 		if endpoints.ScriptPermission != nil {
 			scriptpermissionpb.RegisterScriptPermissionServiceHTTPServer(server, endpoints.ScriptPermission)
 		}
@@ -460,7 +468,7 @@ func newHTTPServer(configuration ServerConfig, verifier *ServiceIdentityVerifier
 func authHTTPFilter(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) || isPlatformAdministratorRosterPath(r.URL.Path) || personnelGovernanceHTTPPath(r.URL.Path) || applicationPermissionHTTPPath(r.URL.Path) {
+		if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) || isPlatformAdministratorRosterPath(r.URL.Path) || personnelGovernanceHTTPPath(r.URL.Path) || applicationPermissionHTTPPath(r.URL.Path) || reviewHistoryPermissionHTTPPath(r.URL.Path) {
 			w.Header().Set("Cache-Control", "private, no-store")
 		}
 		if r.URL.RawQuery != "" || r.URL.ForceQuery {
@@ -508,7 +516,7 @@ func authHTTPDecoder(authenticationLimit int) khttp.DecodeRequestFunc {
 			limit = min(limit, 16*1024)
 		case *managedusersearchpb.SearchUsersRequest, *managedusersearchpb.LookupUsersRequest, *managedusersearchpb.SearchDirectoryRequest:
 			limit = min(limit, 16*1024)
-		case *managedusersearchpb.ListPersonnelRequest, *applicationpermissionpb.GetApplicationPermissionsRequest, *applicationpermissionpb.ManageApplicationPermissionRequest:
+		case *managedusersearchpb.ListPersonnelRequest, *applicationpermissionpb.GetApplicationPermissionsRequest, *applicationpermissionpb.ManageApplicationPermissionRequest, *reviewhistorypb.GetReviewHistoryPermissionsRequest, *reviewhistorypb.ManageReviewHistoryPermissionRequest:
 			limit = 16 * 1024
 		case *scriptpermissionpb.GetScriptPermissionsRequest, *scriptpermissionpb.ManageScriptPermissionRequest:
 			limit = min(limit, 16*1024)
@@ -543,7 +551,7 @@ func authHTTPDecoder(authenticationLimit int) khttp.DecodeRequestFunc {
 		if err := validateEmailAccountJSON(data, value); err != nil {
 			return err
 		}
-		if !managedUserDirectoryJSON(data, value) || !personnelGovernanceJSON(data, value) || !applicationPermissionJSON(data, value) {
+		if !managedUserDirectoryJSON(data, value) || !personnelGovernanceJSON(data, value) || !applicationPermissionJSON(data, value) || !reviewHistoryPermissionJSON(data, value) {
 			return invalidHTTPInput(r)
 		}
 		if !managedUserLookupJSON(data, value) {
@@ -611,6 +619,8 @@ func invalidHTTPInput(r *http.Request) error {
 		reason = personnelInvalidRequest
 	case applicationPermissionHTTPPath(r.URL.Path):
 		reason = "INVALID_APPLICATION_PERMISSION_REQUEST"
+	case reviewHistoryPermissionHTTPPath(r.URL.Path):
+		reason = "INVALID_REVIEW_HISTORY_PERMISSION_REQUEST"
 	case managedUserLookupHTTPPath(r.URL.Path):
 		reason = "INVALID_MANAGED_USER_LOOKUP_REQUEST"
 	case managedUserSearchHTTPPath(r.URL.Path):
@@ -658,6 +668,9 @@ func oversizedHTTPInput(r *http.Request) error {
 	if applicationPermissionHTTPPath(r.URL.Path) {
 		reason = applicationPermissionTooLarge
 	}
+	if reviewHistoryPermissionHTTPPath(r.URL.Path) {
+		reason = reviewHistoryPermissionTooLarge
+	}
 	if managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) || personnelGovernanceHTTPPath(r.URL.Path) {
 		reason = "MANAGED_USER_SEARCH_REQUEST_TOO_LARGE"
 	}
@@ -691,7 +704,7 @@ func oversizedHTTPInput(r *http.Request) error {
 func authHTTPResponseEncoder(w http.ResponseWriter, r *http.Request, value any) error {
 	w.Header().Set("Cache-Control", "no-store")
 	switch value.(type) {
-	case *applicationoperationspb.OwnApplicationOperationsPermissions, *scriptpermissionpb.ScriptPermissions, *managedusersearchpb.SearchUsersResponse, *managedusersearchpb.LookupUsersResponse, *managedusersearchpb.SearchDirectoryResponse, *adminpb.PlatformAdministratorRosterPage, *managedusersearchpb.ListPersonnelResponse, *applicationpermissionpb.ApplicationPermissions, *applicationpermissionpb.ApplicationPermissionChanged:
+	case *applicationoperationspb.OwnApplicationOperationsPermissions, *scriptpermissionpb.ScriptPermissions, *managedusersearchpb.SearchUsersResponse, *managedusersearchpb.LookupUsersResponse, *managedusersearchpb.SearchDirectoryResponse, *adminpb.PlatformAdministratorRosterPage, *managedusersearchpb.ListPersonnelResponse, *applicationpermissionpb.ApplicationPermissions, *applicationpermissionpb.ApplicationPermissionChanged, *reviewhistorypb.ReviewHistoryPermissions, *reviewhistorypb.ReviewHistoryPermissionChanged, *reviewhistorypb.OwnReviewWorkspacePermissions:
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("Content-Type", "application/json")
 		data, err := (protojson.MarshalOptions{EmitUnpopulated: true}).Marshal(value.(proto.Message))
@@ -710,7 +723,7 @@ func authHTTPResponseEncoder(w http.ResponseWriter, r *http.Request, value any) 
 
 func authHTTPErrorEncoder(w http.ResponseWriter, r *http.Request, err error) {
 	w.Header().Set("Cache-Control", "no-store")
-	if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) || isPlatformAdministratorRosterPath(r.URL.Path) || personnelGovernanceHTTPPath(r.URL.Path) || applicationPermissionHTTPPath(r.URL.Path) {
+	if r.URL.Path == "/v1/users/me/application-operation-capabilities" || scriptPermissionHTTPPath(r.URL.Path) || managedUserSearchHTTPPath(r.URL.Path) || managedUserLookupHTTPPath(r.URL.Path) || managedUserDirectoryHTTPPath(r.URL.Path) || isPlatformAdministratorRosterPath(r.URL.Path) || personnelGovernanceHTTPPath(r.URL.Path) || applicationPermissionHTTPPath(r.URL.Path) || reviewHistoryPermissionHTTPPath(r.URL.Path) {
 		w.Header().Set("Cache-Control", "private, no-store")
 	}
 	converted := kerrors.FromError(err)
@@ -719,7 +732,7 @@ func authHTTPErrorEncoder(w http.ResponseWriter, r *http.Request, err error) {
 	switch converted.Reason {
 	case "SCRIPT_PERMISSION_GRANT_BLOCKED", "APPLICATION_PERMISSION_GRANT_BLOCKED":
 		converted.Code = http.StatusConflict
-	case applicationPermissionTooLarge, "MANAGED_USER_SEARCH_REQUEST_TOO_LARGE", "SCOPE_MANAGEMENT_REQUEST_TOO_LARGE", "PASSWORD_REQUEST_TOO_LARGE", "CREDENTIAL_MANAGEMENT_REQUEST_TOO_LARGE", "DEVELOPER_WITHDRAWAL_REQUEST_TOO_LARGE", "DEVELOPER_APPLICATION_REQUEST_TOO_LARGE", "EMAIL_LOGIN_REQUEST_TOO_LARGE", "EMAIL_REQUEST_TOO_LARGE", "REGISTRATION_INPUT_TOO_LARGE", "AUTHENTICATION_INPUT_TOO_LARGE", profiledomain.ErrLimit.Error():
+	case applicationPermissionTooLarge, reviewHistoryPermissionTooLarge, "MANAGED_USER_SEARCH_REQUEST_TOO_LARGE", "SCOPE_MANAGEMENT_REQUEST_TOO_LARGE", "PASSWORD_REQUEST_TOO_LARGE", "CREDENTIAL_MANAGEMENT_REQUEST_TOO_LARGE", "DEVELOPER_WITHDRAWAL_REQUEST_TOO_LARGE", "DEVELOPER_APPLICATION_REQUEST_TOO_LARGE", "EMAIL_LOGIN_REQUEST_TOO_LARGE", "EMAIL_REQUEST_TOO_LARGE", "REGISTRATION_INPUT_TOO_LARGE", "AUTHENTICATION_INPUT_TOO_LARGE", profiledomain.ErrLimit.Error():
 		converted.Code = http.StatusRequestEntityTooLarge
 	case "SCOPE_CHANGE_BLOCKED", "SCOPE_CATALOG_REVISION_EXHAUSTED", "DEVELOPER_RESTORE_BLOCKED", "DEVELOPER_REVISION_EXHAUSTED", "ACCOUNT_REVISION_EXHAUSTED", "PLATFORM_ADMIN_GRANT_BLOCKED", "APPLICATION_OPERATIONS_PERMISSION_GRANT_BLOCKED", "LAST_PLATFORM_ADMIN_REQUIRED", "PERMISSION_REVISION_EXHAUSTED", "ACADEMIC_YEAR_ROLLOVER_NOT_FUTURE", "ACADEMIC_YEAR_POLICY_REVISION_EXHAUSTED", "ACADEMIC_YEAR_RANGE_EXHAUSTED":
 		converted.Code = http.StatusConflict

@@ -78,7 +78,7 @@ func Project(s Snapshot, audience, jti string, now time.Time, ttl time.Duration)
 	allowed := []string{"auth.account.manage", "auth.developer.manage", "auth.platform-admin.manage", "auth.reviewer.manage"}
 	if audience == AppAudience {
 		allowed = []string{
-			"app.application.restore", "app.application.search", "app.application.suspend", "app.profile.review",
+			"app.application.restore", "app.application.search", "app.application.suspend", "app.profile.review", "app.profile.review.history.read",
 			"app.script.publish", "app.script.restore", "app.script.review", "app.script.suspend",
 			"app.version.review",
 		}

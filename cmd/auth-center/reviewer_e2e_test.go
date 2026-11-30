@@ -155,6 +155,9 @@ func runReviewerFlow(t *testing.T, env map[string]string, conn *grpc.ClientConn,
 	if env[config.ApplicationPermissionManagementEnabledEnv] == "true" {
 		runApplicationPermissionFlow(t, env, conn, operator, operatorKey, adminctx, token, serviceKey, issue)
 	}
+	if env[config.ReviewHistoryPermissionEnabledEnv] == "true" {
+		runReviewHistoryPermissionFlow(t, env, conn, adminctx, token, subject, issue)
+	}
 	runPlatformAdministratorFlow(t, env, conn, admin, subject, issue, bindEmail)
 	// A modified payload cannot manufacture management authority.
 	pieces := strings.Split(ordinary, ".")
