@@ -24,6 +24,7 @@ const (
 	PermissionScriptScopeSourceRead     = "auth.script-scope-source.read"
 	PermissionScriptExecutionIssue      = "auth.script-execution.issue"
 	PermissionDeveloperStatusRead       = "auth.developer-status.read"
+	PermissionReviewActorHandleRead     = "auth.profile-review-actor-handle.read"
 	PermissionSystemPrincipalResolve    = "auth.system-principal.resolve"
 	PurposeAppCenterReviewAutoRejection = "app-center.review-auto-rejection"
 	minimumServiceRSAKeyBits            = 2048
@@ -99,7 +100,7 @@ func NewServiceIdentityVerifier(configuration config.Config) (*ServiceIdentityVe
 		permissions := make(map[string]struct{}, len(registration.Permissions))
 		for _, permission := range registration.Permissions {
 			switch permission {
-			case PermissionOwnerExitRead, PermissionOAuthDelegationIssue, PermissionIdentityIssue, PermissionScopeCatalogRead, PermissionDeveloperStatusRead, PermissionSystemPrincipalResolve,
+			case PermissionOwnerExitRead, PermissionOAuthDelegationIssue, PermissionIdentityIssue, PermissionScopeCatalogRead, PermissionDeveloperStatusRead, PermissionReviewActorHandleRead, PermissionSystemPrincipalResolve,
 				PermissionApplicationClosureApply, PermissionApplicationClosureRead, PermissionScriptScopeSourceApply, PermissionScriptScopeSourceRead, PermissionScriptExecutionIssue:
 				permissions[permission] = struct{}{}
 			default:

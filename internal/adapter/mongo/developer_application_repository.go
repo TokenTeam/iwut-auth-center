@@ -236,6 +236,23 @@ func validHandleDocument(raw bson.Raw) bool {
 	return err == nil && raw.Lookup("authId").StringValue() != "" && raw.Lookup("claimedAt").DateTime() > 0 && raw.Lookup("eventId").StringValue() != ""
 }
 func (r *DeveloperApplicationRepository) readHandleHistory(ctx context.Context, s d.ApplicationState, activation bson.Raw) (string, error) {
+	cursor, err := r.authentication.database.Collection(DeveloperApplicationAuditCollection).Find(ctx, bson.M{"subjectAuthId": s.AuthID}, options.Find().SetLimit(3))
+	if err != nil {
+		return "", err
+	}
+	var audit []bson.Raw
+	if err = cursor.All(ctx, &audit); err != nil {
+		return "", err
+	}
+	var ownership bson.Raw
+	err = r.authentication.database.Collection(DeveloperHandleCollection).FindOne(ctx, bson.M{"authId": s.AuthID}, options.FindOne().SetCollation(&options.Collation{Locale: "simple"})).Decode(&ownership)
+	if err != nil && !errors.Is(err, m.ErrNoDocuments) {
+		return "", err
+	}
+	return verifiedDeveloperHandle(s, activation, ownership, audit)
+}
+
+func verifiedDeveloperHandle(s d.ApplicationState, activation, ownership bson.Raw, audit []bson.Raw) (string, error) {
 	var activationHandle string
 	if v := activation.Lookup("developerHandle"); v.Type != 0 {
 		var err error
@@ -244,19 +261,10 @@ func (r *DeveloperApplicationRepository) readHandleHistory(ctx context.Context, 
 			return "", err
 		}
 	}
-	cursor, err := r.authentication.database.Collection(DeveloperApplicationAuditCollection).Find(ctx, bson.M{"subjectAuthId": s.AuthID}, options.Find().SetLimit(3))
-	if err != nil {
-		return "", err
-	}
-	defer cursor.Close(ctx)
 	var evidence bson.Raw
 	seen := map[string]bool{}
-	for cursor.Next(ctx) {
-		var raw bson.Raw
-		if err = cursor.Decode(&raw); err != nil {
-			return "", err
-		}
-		if !identityFields(raw, map[string]bson.Type{"actorAuthId": bson.TypeString, "subjectAuthId": bson.TypeString, "eventId": bson.TypeString, "action": bson.TypeString, "occurredAt": bson.TypeDateTime, "emailBindingRevision": bson.TypeInt64, "afterStatus": bson.TypeString, "result": bson.TypeString}) || raw.Lookup("actorAuthId").StringValue() != s.AuthID || raw.Lookup("eventId").StringValue() == "" || raw.Lookup("occurredAt").DateTime() <= 0 || raw.Lookup("emailBindingRevision").Int64() <= 0 || raw.Lookup("afterStatus").StringValue() != "APPROVED" || raw.Lookup("result").StringValue() != "APPROVED" || s.Status == "" {
+	for _, raw := range audit {
+		if !identityFields(raw, map[string]bson.Type{"actorAuthId": bson.TypeString, "subjectAuthId": bson.TypeString, "eventId": bson.TypeString, "action": bson.TypeString, "occurredAt": bson.TypeDateTime, "emailBindingRevision": bson.TypeInt64, "afterStatus": bson.TypeString, "result": bson.TypeString}) || raw.Lookup("actorAuthId").StringValue() != s.AuthID || raw.Lookup("subjectAuthId").StringValue() != s.AuthID || raw.Lookup("eventId").StringValue() == "" || raw.Lookup("occurredAt").DateTime() <= 0 || raw.Lookup("emailBindingRevision").Int64() <= 0 || raw.Lookup("afterStatus").StringValue() != "APPROVED" || raw.Lookup("result").StringValue() != "APPROVED" || s.Status == "" {
 			return "", d.ErrApplicationUnavailable
 		}
 		action := raw.Lookup("action").StringValue()
@@ -281,21 +289,13 @@ func (r *DeveloperApplicationRepository) readHandleHistory(ctx context.Context, 
 		}
 		evidence = raw
 	}
-	if err = cursor.Err(); err != nil {
-		return "", err
-	}
-	var ownership bson.Raw
-	err = r.authentication.database.Collection(DeveloperHandleCollection).FindOne(ctx, bson.M{"authId": s.AuthID}, options.FindOne().SetCollation(&options.Collation{Locale: "simple"})).Decode(&ownership)
-	if errors.Is(err, m.ErrNoDocuments) {
+	if ownership == nil {
 		if activationHandle != "" || len(evidence) > 0 {
 			return "", d.ErrApplicationUnavailable
 		}
 		return "", nil
 	}
-	if err != nil {
-		return "", err
-	}
-	if !validHandleDocument(ownership) || len(evidence) == 0 {
+	if !validHandleDocument(ownership) || ownership.Lookup("authId").StringValue() != s.AuthID || len(evidence) == 0 {
 		return "", d.ErrApplicationUnavailable
 	}
 	handle := ownership.Lookup("developerHandle").StringValue()

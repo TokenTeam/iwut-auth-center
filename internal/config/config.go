@@ -38,6 +38,8 @@ const (
 	DefaultMetricExportInterval = 30 * time.Second
 )
 
+const ReviewActorHandlesEnabledEnv = "AUTH_PROFILE_REVIEW_ACTOR_HANDLES_ENABLED"
+
 var ErrInvalidConfiguration = errors.New("invalid auth center configuration")
 
 type LookupEnv func(key string) (value string, found bool)
@@ -57,6 +59,7 @@ type Config struct {
 	ApplicationOperationsPermission *ApplicationOperationsPermission
 	ApplicationPermissionManagement *ApplicationPermissionManagement
 	ReviewHistoryPermissionEnabled  bool
+	ReviewActorHandlesEnabled       bool
 	ScriptPermission                *ScriptPermission
 	ApplicationClosure              *ApplicationClosure
 	ApplicationCloseReauth          *ApplicationCloseReauth
@@ -263,6 +266,13 @@ func Load(lookup LookupEnv) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	var profileReviewActorHandlesEnabled bool
+	if raw, found := lookup(ReviewActorHandlesEnabledEnv); found {
+		profileReviewActorHandlesEnabled, err = strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("%w: invalid %s", ErrInvalidConfiguration, ReviewActorHandlesEnabledEnv)
+		}
+	}
 	scriptPermission, err := loadScriptPermission(lookup, userEndpoints, issuance)
 	if err != nil {
 		return Config{}, err
@@ -364,6 +374,7 @@ func Load(lookup LookupEnv) (Config, error) {
 		ApplicationOperationsPermission: applicationOperationsPermission,
 		ApplicationPermissionManagement: applicationPermissionManagement,
 		ReviewHistoryPermissionEnabled:  reviewHistoryPermissionEnabled,
+		ReviewActorHandlesEnabled:       profileReviewActorHandlesEnabled,
 		ScriptPermission:                scriptPermission,
 		ManagedUserSearchEnabled:        managedUserSearchEnabled,
 		ManagedUserLookup:               managedUserLookup,

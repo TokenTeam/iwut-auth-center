@@ -83,7 +83,7 @@ func wireApp(configuration config.Config) (*kratos.App, func(), error) {
 		cleanup()
 		return nil, nil, err
 	}
-	serverConfig := provideServerConfigWithObservability(configuration, userEndpoints, mainOauthRuntime, mainOwnerExitRuntime, mainAccountClosureRuntime, mainApplicationClosureRuntime, mainObservabilityRuntime, mainReadinessState)
+	serverConfig := provideServerConfigWithObservability(configuration, database, userEndpoints, mainOauthRuntime, mainOwnerExitRuntime, mainAccountClosureRuntime, mainApplicationClosureRuntime, mainObservabilityRuntime, mainReadinessState)
 	serviceIdentityVerifier, err := transport.NewServiceIdentityVerifier(configuration)
 	if err != nil {
 		cleanup4()

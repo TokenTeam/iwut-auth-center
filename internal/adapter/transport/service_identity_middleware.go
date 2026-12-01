@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 
 	developerstatusv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/developer_status"
+	reviewactorpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/profile_review_actor_handle"
 	scopecatalogv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/scope_catalog"
 	systemprincipalv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/system_principal"
 )
@@ -84,6 +85,8 @@ func permissionForOperation(operation string) (string, bool) {
 		return PermissionScopeCatalogRead, true
 	case developerstatusv1.DeveloperStatusDirectory_BatchGetDeveloperStatuses_FullMethodName:
 		return PermissionDeveloperStatusRead, true
+	case reviewactorpb.ProfileReviewActorHandleDirectory_BatchGetProfileReviewActorHandles_FullMethodName:
+		return PermissionReviewActorHandleRead, true
 	case systemprincipalv1.SystemPrincipalDirectory_ResolveSystemPrincipal_FullMethodName:
 		return PermissionSystemPrincipalResolve, true
 	default:
@@ -108,6 +111,8 @@ func serviceIdentityError(err error, operation string) error {
 			reason = "ERROR_REASON_SCRIPT_SCOPE_SOURCE_FORBIDDEN"
 		case developerstatusv1.DeveloperStatusDirectory_BatchGetDeveloperStatuses_FullMethodName:
 			reason = ReasonDeveloperStatusReadForbidden
+		case reviewactorpb.ProfileReviewActorHandleDirectory_BatchGetProfileReviewActorHandles_FullMethodName:
+			reason = profileReviewActorForbidden
 		case systemprincipalv1.SystemPrincipalDirectory_ResolveSystemPrincipal_FullMethodName:
 			reason = ReasonSystemPrincipalReadForbidden
 		case applicationclosurepb.ApplicationClosureService_ApplyApplicationClosure_FullMethodName,

@@ -46,6 +46,7 @@ import (
 	dp "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/oauth_delegation"
 	gp "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/oauth_grant"
 	adminpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/platform_administrator"
+	reviewactorpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/profile_review_actor_handle"
 	reviewhistorypb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/review_history_permission_management"
 	reviewerpb "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/reviewer_permission"
 	scopecatalogv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/scope_catalog"
@@ -69,6 +70,7 @@ type ServerConfig struct {
 	OAuthGrant                   *OAuthGrantService
 	OAuthDelegation              *OAuthDelegationService
 	ScriptScopeSource            *ScriptScopeSourceService
+	ProfileReviewActorHandles    *ProfileReviewActorHandleService
 	ScopeItems                   itemport.ItemRepository
 	OAuth                        *OAuthHTTP
 	Background                   kt.Server
@@ -313,6 +315,9 @@ func newGRPCServer(
 	catalogService.Items = configuration.ScopeItems
 	scopecatalogv1.RegisterScopeCatalogServer(server, &catalogService)
 	developerstatusv1.RegisterDeveloperStatusDirectoryServer(server, developerStatusService)
+	if configuration.ProfileReviewActorHandles != nil {
+		reviewactorpb.RegisterProfileReviewActorHandleDirectoryServer(server, configuration.ProfileReviewActorHandles)
+	}
 	systemprincipalv1.RegisterSystemPrincipalDirectoryServer(server, systemPrincipalService)
 	return server
 }
